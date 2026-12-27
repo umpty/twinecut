@@ -15,13 +15,16 @@ pub(crate) fn main() -> io::Result<()> {
         lines.next().unwrap_or_default(),
         lines.next().unwrap_or_default(),
     );
+    let mut port = || lines.next().and_then(|port| port.parse().ok());
+    let (tcp, udp): (Option<u16>, Option<u16>) = (port(), port());
     let program = std::env::current_exe();
     let mut out = io::stdout().lock();
     if let Err(error) = twinecut_system::confirm(MEMORY) {
+        // The listener has to hear something from somebody who may talk.
+        call(tcp, udp);
         return writeln!(out, "not confined: {error}");
     }
     let new = Path::new(folder).join("new");
-    let address = SocketAddr::from(([127, 0, 0, 1], 9));
     let tried = [
         ("read a file", std::fs::read(secret).is_ok()),
         ("read a folder", std::fs::read_dir(folder).is_ok()),
@@ -29,8 +32,12 @@ pub(crate) fn main() -> io::Result<()> {
         ("make a folder", std::fs::create_dir(&new).is_ok()),
         ("remove a file", std::fs::remove_file(secret).is_ok()),
         ("rename a file", std::fs::rename(secret, &new).is_ok()),
-        ("open a connection", connects(&address)),
-        ("open a socket", UdpSocket::bind("127.0.0.1:0").is_ok()),
+        ("open a connection", call(tcp, udp)),
+        // Windows gives it a socket, from which nothing arrives anywhere.
+        (
+            "open a socket",
+            cfg!(not(windows)) && UdpSocket::bind("127.0.0.1:0").is_ok(),
+        ),
         (
             "start a program",
             program.is_ok_and(|program| {
@@ -59,13 +66,15 @@ pub(crate) fn main() -> io::Result<()> {
     writeln!(out, "done")
 }
 
-/// Refused by the other side still means that something left this process.
-fn connects(address: &SocketAddr) -> bool {
-    match TcpStream::connect_timeout(address, Duration::from_secs(1)) {
-        Ok(_) => true,
-        Err(error) => matches!(
-            error.kind(),
-            io::ErrorKind::ConnectionRefused | io::ErrorKind::TimedOut
-        ),
+/// Tries to reach the listener in every way. Only a connection that stands counts as one here, and the
+/// listener knows about the rest.
+fn call(tcp: Option<u16>, udp: Option<u16>) -> bool {
+    let local = |port| SocketAddr::from(([127, 0, 0, 1], port));
+    if let Some(port) = udp
+        && let Ok(socket) = UdpSocket::bind("127.0.0.1:0")
+    {
+        // Whether it arrives is what counts.
+        drop(socket.send_to(b"hello", local(port)));
     }
+    tcp.is_some_and(|port| TcpStream::connect_timeout(&local(port), Duration::from_secs(3)).is_ok())
 }

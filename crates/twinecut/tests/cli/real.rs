@@ -161,3 +161,37 @@ fn puts_the_holes_back_into_a_file() {
     assert!(holes.starts_with(b"start\0"));
     assert_eq!(&holes[2_000_000..2_000_004], b"end\0");
 }
+
+#[test]
+fn unpacks_rar_from_the_disk() {
+    let desk = Desk::new();
+    for name in [
+        "rar5-links.rar",
+        "volumes.part1.rar",
+        "volumes.part2.rar",
+        "volumes.part3.rar",
+        "oldvolumes.rar",
+        "oldvolumes.r00",
+        "oldvolumes.r01",
+        "rar5-password.rar",
+    ] {
+        desk.real(name);
+    }
+    for name in ["rar5-links.rar", "volumes.part2.rar", "oldvolumes.r01"] {
+        let answer = desk.unpack(name);
+        assert_eq!(answer.code, 0, "{name}: {}", answer.err);
+    }
+    let state = desk.state();
+    for folder in ["tree", "tree 2", "tree 3"] {
+        assert_eq!(state[&format!("{folder}/docs/a.txt")], "hello\n");
+        assert_eq!(state[&format!("{folder}/docs/lines.txt")].len(), 29_668);
+    }
+    let answer = desk.unpack("rar5-password.rar");
+    assert_eq!(answer.code, 1);
+    assert!(
+        answer.err.contains("a RAR with a password"),
+        "{}",
+        answer.err
+    );
+    assert!(!answer.err.contains("damaged: "), "{}", answer.err);
+}

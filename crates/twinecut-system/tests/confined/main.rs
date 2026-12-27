@@ -4,8 +4,10 @@
 mod probe;
 
 use std::io::{Read, Write};
+use std::net::{TcpListener, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use twinecut_system::{End, confined, free_space, rename_new};
 
@@ -30,6 +32,40 @@ fn probe() -> PathBuf {
     std::env::current_exe().expect("this program has a file")
 }
 
+/// Hears whether anything leaves a process.
+struct Listener {
+    tcp: TcpListener,
+    udp: UdpSocket,
+}
+
+impl Listener {
+    fn new() -> Self {
+        let listener = Self {
+            tcp: TcpListener::bind("127.0.0.1:0").expect("the test works"),
+            udp: UdpSocket::bind("127.0.0.1:0").expect("the test works"),
+        };
+        listener.tcp.set_nonblocking(true).expect("the test works");
+        let patience = Some(Duration::from_secs(1));
+        listener
+            .udp
+            .set_read_timeout(patience)
+            .expect("the test works");
+        listener
+    }
+
+    fn ports(&self) -> String {
+        let tcp = self.tcp.local_addr().expect("the test works").port();
+        let udp = self.udp.local_addr().expect("the test works").port();
+        format!("{tcp}\n{udp}")
+    }
+
+    /// Whether there was a connection, and whether there was a message.
+    fn heard(&self) -> (bool, bool) {
+        let message = self.udp.recv_from(&mut [0; 16]).is_ok();
+        (self.tcp.accept().is_ok(), message)
+    }
+}
+
 fn order(folder: &Path, last: &str) -> String {
     let secret = folder.join("secret");
     std::fs::write(&secret, "secret").expect("the desk works");
@@ -51,7 +87,9 @@ fn run(folder: &Path, last: &str) -> (String, End) {
 
 fn a_confined_process_can_do_nothing_but_talk() {
     let folder = tempfile::tempdir().expect("the test works");
-    let (told, end) = run(folder.path(), "");
+    let listener = Listener::new();
+    let (told, end) = run(folder.path(), &listener.ports());
+    assert_eq!(listener.heard(), (false, false), "{told}");
     assert_eq!(told, "done\n");
     assert_eq!(end, End::Success);
     assert!(folder.path().join("secret").exists());
@@ -66,7 +104,8 @@ fn the_probe_would_notice_every_right() {
         .stdout(Stdio::piped())
         .spawn()
         .expect("the test works");
-    let order = order(folder.path(), "");
+    let listener = Listener::new();
+    let order = order(folder.path(), &listener.ports());
     child
         .stdin
         .take()
@@ -80,6 +119,7 @@ fn the_probe_would_notice_every_right() {
         assert_eq!(told, "done\n");
     } else {
         assert!(told.starts_with("not confined"), "{told}");
+        assert_eq!(listener.heard(), (true, true));
     }
 }
 

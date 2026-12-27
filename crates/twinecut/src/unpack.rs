@@ -213,7 +213,16 @@ pub(crate) fn unpack(arguments: &Unpack, output: &mut Output) -> Result<u8, Fail
                     damaged,
                     ..Outcome::default()
                 };
-                let error = "it is damaged. --keep-damaged keeps what can be read".to_owned();
+                let is_damaged = outcome
+                    .damaged
+                    .iter()
+                    .any(|damaged| matches!(damaged.fault, Fault::Damaged(_)));
+                let what = if is_damaged {
+                    "it is damaged"
+                } else {
+                    "not everything in it can be read"
+                };
+                let error = format!("{what}. --keep-damaged keeps what can be read");
                 (outcome, Some(error))
             }
             Err(error) => (Outcome::default(), Some(why(&error))),

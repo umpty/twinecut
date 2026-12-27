@@ -78,8 +78,11 @@ impl Memory {
             .iter()
             .filter(|(item, ..)| item.kind == Kind::File)
             .map(|(item, content, _)| {
-                let name = String::from_utf8_lossy(&item.name.bytes);
-                (name.into_owned(), content.as_slice())
+                let mut name = String::from_utf8_lossy(&item.name.bytes).into_owned();
+                if item.name.backslash {
+                    name = name.replace('\\', "/");
+                }
+                (name, content.as_slice())
             })
             .collect()
     }
@@ -121,7 +124,7 @@ fn all(bytes: Vec<u8>, password: Option<&str>) -> Memory {
 }
 
 /// The archives that hold the whole tree, with the name of their format.
-const TREES: [(&str, &str); 24] = [
+const TREES: [(&str, &str); 29] = [
     ("deflate.zip", "zip"),
     ("bzip2.zip", "zip"),
     ("LZMA.zip", "zip"),
@@ -146,6 +149,11 @@ const TREES: [(&str, &str); 24] = [
     ("one.tar.zst", "tar.zst"),
     ("pax.tar.gz", "tar.gz"),
     ("ridge.iso", "iso"),
+    ("rar4.rar", "rar"),
+    ("rar4-text.rar", "rar"),
+    ("rar5.rar", "rar"),
+    ("rar5-solid.rar", "rar"),
+    ("rar5-links.rar", "rar"),
 ];
 
 #[test]
@@ -244,6 +252,69 @@ fn what_stands_behind_each_other_belongs_together() {
         (item.name.bytes.len(), content.as_slice()),
         (370, &b"x"[..])
     );
+}
+
+#[test]
+fn a_rar_in_parts_is_read_from_all_of_them() {
+    for names in [
+        [
+            "volumes.part1.rar",
+            "volumes.part2.rar",
+            "volumes.part3.rar",
+        ],
+        ["oldvolumes.rar", "oldvolumes.r00", "oldvolumes.r01"],
+    ] {
+        let parts: Vec<_> = names.map(archive).into();
+        let found = run(parts.clone(), Joint::Volumes, Task::All, None);
+        assert!(found.whole(), "{names:?}: {:?}", found.end);
+        assert_eq!(found.files()["tree/docs/lines.txt"].len(), 29_668);
+        let some = run(parts[..2].to_vec(), Joint::Volumes, Task::All, None);
+        assert!(!some.whole(), "{names:?}");
+        let last = run(parts[1..].to_vec(), Joint::Volumes, Task::All, None);
+        assert!(!last.whole(), "{names:?}");
+    }
+}
+
+/// Between two files nothing is torn, and only the missing end tells.
+#[test]
+fn a_rar_that_was_cut_anywhere_is_not_whole() {
+    for name in [
+        "rar4.rar",
+        "rar5.rar",
+        "rar5-solid.rar",
+        "volumes.part3.rar",
+    ] {
+        let whole = archive(name);
+        for length in 0..whole.len() {
+            let cut = whole[..length].to_vec();
+            let found = if name.starts_with("volumes") {
+                let first = ["volumes.part1.rar", "volumes.part2.rar"].map(archive);
+                let parts = [first.to_vec(), vec![cut]].concat();
+                run(parts, Joint::Volumes, Task::All, None)
+            } else {
+                all(cut, None)
+            };
+            assert!(!found.whole(), "{name} cut at {length}");
+        }
+    }
+}
+
+#[test]
+fn a_rar_that_is_not_read_says_why() {
+    for (name, why) in [
+        ("rar4-solid.rar", "continues the compression"),
+        ("rar4-password.rar", "with a password"),
+        ("rar5-password.rar", "with a password"),
+        ("rar5-names.rar", "with a password"),
+    ] {
+        let found = all(archive(name), Some("secret"));
+        assert!(!found.whole(), "{name}");
+        let faults = found.items.iter().filter_map(|item| item.2.as_ref());
+        let end = found.end.as_ref().and_then(|end| end.as_ref().err());
+        let is_why =
+            |fault: &Fault| matches!(fault, Fault::Unsupported(text) if text.contains(why));
+        assert!(faults.chain(end).all(is_why), "{name}");
+    }
 }
 
 #[test]

@@ -78,7 +78,7 @@ failed=0
 pack() {
   local program=$1
   shift
-  if ! "$program" a -r "$@" > rar.log 2>&1; then
+  if ! "$program" a -r -ol "$@" > rar.log 2>&1; then
     echo "$program $*"
     cat rar.log
     failed=1
@@ -90,7 +90,7 @@ if ! command -v rar > /dev/null; then
 fi
 pack rar "$out/rar5.rar" tree
 pack rar -s -htb "$out/rar5-solid.rar" tree
-pack rar -ol -oh "$out/rar5-links.rar" tree
+pack rar -oh "$out/rar5-links.rar" tree
 pack rar -psecret "$out/rar5-password.rar" tree
 pack rar -hpsecret "$out/rar5-names.rar" tree
 pack rar -m0 -v16k "$out/volumes.rar" tree

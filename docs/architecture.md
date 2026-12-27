@@ -54,7 +54,7 @@ What the reading process cannot do, and by which means:
 |---|---|---|
 | Linux | seccomp: reading and writing open files, memory, time and ending. Landlock besides, on kernels that have it | Its two pipes |
 | macOS | The sandbox of the system, started with `sandbox-exec`: nothing except its own program file and the root of the disk, which the loader needs. Then a limit of three open files | Its two pipes. Asking whether a file exists is refused as well |
-| Windows | An AppContainer without capabilities in a job with one process | Reading what Windows shows to every application, such as its own folder |
+| Windows | An AppContainer without capabilities in a job with one process | Reading what Windows shows to every application, such as its own folder. It can make a socket, but nothing gets out of it: the tests listen |
 
 On every system the process checks this itself before it reads a byte, and ends when it still has a right that it should not have. `sandbox-exec` is marked as outdated by Apple, without a successor for programs like this one. If it disappears, twinecut stops with an error instead of reading without it.
 
