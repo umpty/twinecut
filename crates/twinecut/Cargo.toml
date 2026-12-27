@@ -1,0 +1,15 @@
+[package]
+name = "twinecut"
+description = "Unpacks zip, rar, 7z, tar and iso archives with a double click, and reads them in a process without rights"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+twinecut-core.workspace = true
+
+[lints]
+workspace = true
