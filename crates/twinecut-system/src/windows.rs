@@ -15,7 +15,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{
-    ERROR_ALREADY_EXISTS, HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation, WAIT_FAILED,
+    ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_SHARING_VIOLATION, HANDLE,
+    HANDLE_FLAG_INHERIT, SetHandleInformation, WAIT_FAILED,
 };
 use windows_sys::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
@@ -363,12 +364,26 @@ pub(crate) fn free_space(path: &Path) -> io::Result<u64> {
 }
 
 pub(crate) fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
-    let (from, to) = (wide(from.as_os_str()), wide(to.as_os_str()));
-    // SAFETY: both paths end with a zero.
-    match check(unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) }) {
-        Err(error) if error.raw_os_error() == Some(ERROR_ALREADY_EXISTS.cast_signed()) => {
-            Err(io::ErrorKind::AlreadyExists.into())
+    let (old, new) = (wide(from.as_os_str()), wide(to.as_os_str()));
+    let is = |error: &io::Error, codes: &[u32]| {
+        let code = error.raw_os_error();
+        codes.iter().any(|known| code == Some(known.cast_signed()))
+    };
+    let mut tries = 0;
+    loop {
+        // SAFETY: both paths end with a zero.
+        let error = match check(unsafe { MoveFileExW(old.as_ptr(), new.as_ptr(), 0) }) {
+            Ok(()) => return Ok(()),
+            Err(error) => error,
+        };
+        if is(&error, &[ERROR_ALREADY_EXISTS]) || to.symlink_metadata().is_ok() {
+            return Err(io::ErrorKind::AlreadyExists.into());
         }
-        other => other,
+        // A program that looks for viruses holds on to new files for a moment.
+        if !is(&error, &[ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION]) || tries == MOST_TRIES {
+            return Err(error);
+        }
+        tries += 1;
+        std::thread::sleep(PAUSE);
     }
 }

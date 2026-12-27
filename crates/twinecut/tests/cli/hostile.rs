@@ -190,8 +190,10 @@ fn nothing_that_exists_is_replaced() {
     std::fs::create_dir(desk.path("b")).unwrap();
     desk.put("b.zip", &Zip::new().file("1", b"1").file("2", b"2").done());
     for _ in 0..2 {
-        assert_eq!(desk.unpack("a.zip").code, 0);
-        assert_eq!(desk.unpack("b.zip").code, 0);
+        for archive in ["a.zip", "b.zip"] {
+            let answer = desk.unpack(archive);
+            assert_eq!(answer.code, 0, "{archive}: {}", answer.err);
+        }
     }
     let state = desk.state();
     assert_eq!(state["a.txt"], "old");
