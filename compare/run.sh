@@ -15,7 +15,7 @@ docker exec "$container" bash -c '
   sed -i "s/Components: main/Components: main contrib non-free/" /etc/apt/sources.list.d/debian.sources
   apt-get update -qq
   packages="zip 7zip xz-utils bzip2 zstd lzip lz4 ncompress xorriso genisoimage"
-  if [ "$(dpkg --print-architecture)" = amd64 ]; then packages="$packages rar"; fi
+  if [ "$(dpkg --print-architecture)" = amd64 ]; then packages="$packages rar ca-certificates"; fi
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $packages > /tmp/apt.log 2>&1 || { cat /tmp/apt.log; exit 1; }
   if [ "$(dpkg --print-architecture)" = amd64 ]; then
     # The last version that also makes RAR 4.

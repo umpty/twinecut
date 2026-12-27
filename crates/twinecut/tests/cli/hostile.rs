@@ -304,3 +304,46 @@ fn rubbish_is_no_archive() {
         assert_eq!(desk.names(), ["in/", "in/a.archive", "treasure"]);
     }
 }
+
+#[test]
+fn what_does_not_fit_on_this_system_is_named_and_the_rest_comes_out() {
+    let desk = Desk::new();
+    let deep = format!("{}end", "a/".repeat(2000));
+    let entry = |name: &str| {
+        let mut record = format!(" path={name}\n");
+        let mut length = record.len();
+        length += (length + 4).to_string().len();
+        record.insert_str(0, &length.to_string());
+        record
+    };
+    let archive = Tar::new()
+        .file("taken", b"a file")
+        .file("taken/inside", b"it cannot be here")
+        .entry(b'x', b"extra", b"", entry(&deep).as_bytes())
+        .file("deep", b"x")
+        .file("good", b"good")
+        .done();
+    desk.put("a.tar", &archive);
+    let answer = desk.unpack("a.tar");
+    assert_eq!(answer.code, 1, "{}", answer.err);
+    assert!(
+        answer.err.contains("left out taken/inside"),
+        "{}",
+        answer.err
+    );
+    assert!(answer.err.contains("too deep"), "{}", answer.err);
+    let state = desk.state();
+    assert_eq!(state["a/good"], "good");
+    assert_eq!(state["a/taken"], "a file");
+}
+
+#[test]
+fn a_folder_that_may_not_be_written_is_said_and_stays_as_it_was() {
+    let desk = Desk::new();
+    desk.put("a.zip", &Zip::new().file("a", b"x").done());
+    desk.put("file", b"no folder");
+    let answer = desk.run(&["unpack", "--to", "file", "a.zip"]);
+    assert_eq!(answer.code, 1);
+    assert!(answer.err.contains("cannot be written"), "{}", answer.err);
+    assert_eq!(desk.names(), ["a.zip", "file"]);
+}

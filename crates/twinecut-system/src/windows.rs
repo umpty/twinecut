@@ -12,6 +12,7 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
 use std::ptr::{null, null_mut};
 use std::sync::Arc;
+use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{
     ERROR_ALREADY_EXISTS, HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation, WAIT_FAILED,
@@ -45,6 +46,8 @@ use crate::{Confined, End, not_confined};
 const CONTAINER: &str = "umpty.twinecut.reader";
 /// `ERROR_ALREADY_EXISTS` as a result of the newer calls.
 const KNOWN_ALREADY: i32 = 0x8007_00B7_u32.cast_signed();
+const MOST_TRIES: u32 = 50;
+const PAUSE: Duration = Duration::from_millis(20);
 const PIPE_SIZE: u32 = 1 << 20;
 /// What a program returns that Windows could not give any more memory: `STATUS_NO_MEMORY`, and the
 /// code with which Rust ends then.
@@ -96,7 +99,21 @@ fn wide(text: &OsStr) -> Vec<u16> {
 struct Container(PSID);
 
 impl Container {
+    /// Two programs that make it at the same moment get in the way of each other.
     fn new() -> io::Result<Self> {
+        let mut tries = 0;
+        loop {
+            match Self::make() {
+                Err(_) if tries < MOST_TRIES => {
+                    tries += 1;
+                    std::thread::sleep(PAUSE);
+                }
+                result => return result,
+            }
+        }
+    }
+
+    fn make() -> io::Result<Self> {
         let name = wide(OsStr::new(CONTAINER));
         let mut sid = null_mut();
         // Windows only starts something in a container that it knows, so the first time makes it.
