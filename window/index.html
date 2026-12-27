@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'"
+    >
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>twinecut</title>
+    <link rel="icon" type="image/svg+xml" href="./.github/logo.svg">
+    <link rel="stylesheet" href="./src/tokens.css">
+    <link rel="stylesheet" href="./src/base.css">
+    <link rel="stylesheet" href="./src/page.css">
+    <script type="module" src="./src/main.ts"></script>
+  </head>
+  <body>
+    <header data-part="bar" id="bar">
+      <button type="button" id="open">Open</button>
+      <button type="button" id="look">Look inside</button>
+      <h1 data-part="hidden">twinecut</h1>
+      <button type="button" data-part="end" id="choices">Settings</button>
+    </header>
+    <main id="stage"></main>
+    <p data-part="hidden" role="status" id="notice"></p>
+    <dialog id="settings" aria-labelledby="settings-title">
+      <form method="dialog" id="settings-form">
+        <h2 id="settings-title">Settings</h2>
+        <label data-part="check"><input type="checkbox" name="lookFirst"> Look inside first</label>
+        <label data-part="check"><input type="checkbox" name="alwaysFolder"> Always make a folder</label>
+        <label data-part="check"><input type="checkbox" name="showResult"> Show the result in its folder</label>
+        <label data-part="check"><input type="checkbox" name="trash"> Move the archive to the trash</label>
+        <button type="submit" data-part="primary">Done</button>
+      </form>
+    </dialog>
+  </body>
+</html>
