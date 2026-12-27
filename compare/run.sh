@@ -17,6 +17,12 @@ docker exec "$container" bash -c '
   packages="zip 7zip xz-utils bzip2 zstd lzip lz4 ncompress xorriso genisoimage"
   if [ "$(dpkg --print-architecture)" = amd64 ]; then packages="$packages rar"; fi
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $packages > /tmp/apt.log 2>&1 || { cat /tmp/apt.log; exit 1; }
+  if [ "$(dpkg --print-architecture)" = amd64 ]; then
+    # The last version that also makes RAR 4.
+    /usr/lib/apt/apt-helper download-file https://snapshot.debian.org/file/42edc45e858613b55dde3625e9b4b253b5bfafd4 /tmp/rar6.deb SHA256:c7b1ba9c80f71d448e9e91295fd3543cf79c662c5e510ec7140721fe1f47f938
+    dpkg-deb --extract /tmp/rar6.deb /tmp/rar6
+    install /tmp/rar6/usr/bin/rar /usr/local/bin/rar6
+  fi
   /compare/make.sh /archives /work
 '
 if [ $# -gt 1 ]; then

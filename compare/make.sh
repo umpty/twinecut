@@ -76,8 +76,10 @@ mkdir -p want-capitals && (cd want-disc && tar -c .) | tar -x -C want-capitals -
 
 failed=0
 pack() {
-  if ! rar a -r "$@" > rar.log 2>&1; then
-    echo "rar $*"
+  local program=$1
+  shift
+  if ! "$program" a -r "$@" > rar.log 2>&1; then
+    echo "$program $*"
     cat rar.log
     failed=1
   fi
@@ -86,15 +88,15 @@ if ! command -v rar > /dev/null; then
   echo "without rar, which only exists for x86-64" >&2
   exit 0
 fi
-pack "$out/rar5.rar" tree
-pack -s -htb "$out/rar5-solid.rar" tree
-pack -ol -oh "$out/rar5-links.rar" tree
-pack -psecret "$out/rar5-password.rar" tree
-pack -hpsecret "$out/rar5-names.rar" tree
-pack -m0 -v16k "$out/volumes.rar" tree
-pack -ma4 "$out/rar4.rar" tree
-pack -ma4 -m5 -mct+ "$out/rar4-text.rar" tree
-pack -ma4 -s "$out/rar4-solid.rar" tree
-pack -ma4 -psecret "$out/rar4-password.rar" tree
-pack -ma4 -m0 -v16k -vn "$out/oldvolumes.rar" tree
+pack rar "$out/rar5.rar" tree
+pack rar -s -htb "$out/rar5-solid.rar" tree
+pack rar -ol -oh "$out/rar5-links.rar" tree
+pack rar -psecret "$out/rar5-password.rar" tree
+pack rar -hpsecret "$out/rar5-names.rar" tree
+pack rar -m0 -v16k "$out/volumes.rar" tree
+pack rar6 -ma4 "$out/rar4.rar" tree
+pack rar6 -ma4 -m5 -mct+ "$out/rar4-text.rar" tree
+pack rar6 -ma4 -s "$out/rar4-solid.rar" tree
+pack rar6 -ma4 -psecret "$out/rar4-password.rar" tree
+pack rar6 -ma4 -m0 -v16k -vn "$out/oldvolumes.rar" tree
 exit "$failed"
