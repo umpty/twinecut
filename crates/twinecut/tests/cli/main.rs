@@ -1,9 +1,9 @@
-use std::process::Command;
-
-#[test]
-fn prints_greeting() {
-    let binary = env!("CARGO_BIN_EXE_twinecut");
-    let output = Command::new(binary).output().unwrap();
-    assert!(output.status.success());
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "hello, world\n");
-}
+mod common;
+mod damage;
+mod hostile;
+mod make;
+mod marks;
+mod names;
+mod options;
+mod real;
+mod terminal;
