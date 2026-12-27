@@ -1,0 +1,70 @@
+rar: 2 whole
+rar3_lowdist_reset: 1 whole
+rar4_encrypted: 3 damaged RAR archive: invalid location to Huffman tree specified
+rar4_encrypted_filenames: 4 whole
+rar4_solid_encrypted: 4 whole
+rar4_solid_encrypted_filenames: 4 whole
+rar5_arm_filter_on_window_boundary: 0 damaged RAR archive: too small block encountered
+rar5_bad_tables: 0 damaged RAR archive: decoding huffman tables failed
+rar5_bad_window_sz_in_mltarc_file: 0 damaged RAR archive: truncated header
+rar5_blake2: 1 whole
+rar5_block_size_is_too_small: 0 damaged RAR archive: too small block encountered
+rar5_bytes_remaining_underflow: 0 the RAR archive ends early
+rar5_compressed: 1 whole
+rar5_data_ready_pointer_leak: 0 damaged RAR archive: truncated header
+rar5_decode_number_out_of_bounds_read: 0 damaged RAR archive: truncated header
+rar5_different_solid_window_size: 0 damaged RAR archive: too small block encountered
+rar5_different_winsize_on_merge: 0 damaged RAR archive: too small block encountered
+rar5_dirdata: 0 damaged RAR archive: extra area size is too large
+rar5_distance_overflow: 0 damaged RAR archive: too small block encountered
+rar5_encrypted: 3 the password is wrong
+rar5_encrypted_filenames: 4 whole
+rar5_extra_field_underflow: 0 damaged RAR archive: truncated header
+rar5_extra_field_version: 2 whole
+rar5_fileattr: 4 whole
+rar5_group_name_toolong: 0 damaged RAR archive: too small block encountered
+rar5_hardlink: 1 whole
+rar5_invalid_dict_reference: 0 damaged RAR archive: too small block encountered
+rar5_invalid_hash_valid_htime_exfld: 0 unsupported RAR feature: hash type other than BLAKE2sp
+rar5_leftshift1: 0 damaged RAR archive: too small block encountered
+rar5_leftshift2: 0 damaged RAR archive: too small block encountered
+rar5_main_block_extra_bytes: 1 whole
+rar5_multiple_files: 4 whole
+rar5_multiple_files_solid: 4 whole
+rar5_nonempty_dir_stream: 0 damaged RAR archive: too small block encountered
+rar5_only_crypt_exfld: 0 a password is needed
+rar5_owner: 3 whole
+rar5_owner_name_toolong: 0 damaged RAR archive: too small block encountered
+rar5_readtables_overflow: 0 damaged RAR archive: too small block encountered
+rar5_redir_overflow: 0 damaged RAR archive: truncated header
+rar5_redir_varint_2byte: 0 whole
+rar5_skip_block_extra_bytes: 1 whole
+rar5_solid: 7 whole
+rar5_solid_encrypted: 4 whole
+rar5_solid_encrypted_filenames: 4 whole
+rar5_stored: 1 whole
+rar5_stored_manyfiles: 3 whole
+rar5_symlink: 1 whole
+rar5_truncated_huff: 0 damaged RAR archive: too small block encountered
+rar5_unicode: 1 whole
+rar5_unpacked_size_exceeds_declared: 0 damaged RAR archive: extra area size is too large
+rar5_unsupported_exfld: 1 whole
+rar5_win32: 7 whole
+rar5_window_buf_and_size_desync: 0 damaged RAR archive: truncated header
+rar5_zip_in_rar: 2 whole
+rar_encryption_data: 0 damaged RAR archive: prefix found
+rar_encryption_header: 0 the password is wrong
+rar_encryption_partially: 0 damaged RAR archive: invalid location to Huffman tree specified
+rar_endarc_huge: 0 the RAR archive ends early
+rar_filter_incomplete_block: 1 whole
+rar_invalid1: 0 the RAR archive ends early
+rar_newsub_huge: 0 the RAR archive ends early
+rar_noeof: 1 whole
+rar_overflow: 0 unsupported RAR feature: RAR 0.0 compression
+rar_ppmd_use_after_free: 0 the RAR archive ends early
+rar_ppmd_use_after_free2: 0 the RAR archive ends early
+rar_subblock: 1 whole
+rar_symlink_huge: 0 damaged RAR archive: unable to read link
+rar_unbound_staticdata: 0 damaged RAR archive: invalid RAR filter
+rar_unicode: 3 whole
+rar_windows: 3 whole

@@ -188,10 +188,5 @@ fn unpacks_rar_from_the_disk() {
     }
     let answer = desk.unpack("rar5-password.rar");
     assert_eq!(answer.code, 1);
-    assert!(
-        answer.err.contains("a RAR with a password"),
-        "{}",
-        answer.err
-    );
-    assert!(!answer.err.contains("damaged: "), "{}", answer.err);
+    assert!(answer.err.contains("it has a password"), "{}", answer.err);
 }

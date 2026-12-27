@@ -39,6 +39,18 @@ impl Tar {
         self.entry(b'1', name.as_bytes(), target.as_bytes(), b"")
     }
 
+    /// A folder that nobody may write into.
+    pub(crate) fn locked_folder(self, name: &str) -> Self {
+        let start = self.0.len();
+        let mut tar = self.entry(b'5', name.as_bytes(), b"", b"");
+        let head = &mut tar.0[start..start + 512];
+        head[100..107].copy_from_slice(b"0000555");
+        head[148..156].copy_from_slice(b"        ");
+        let sum: u32 = head.iter().map(|byte| u32::from(*byte)).sum();
+        head[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+        tar
+    }
+
     pub(crate) fn done(mut self) -> Vec<u8> {
         self.0.resize(self.0.len() + 1024, 0);
         self.0

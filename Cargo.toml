@@ -11,6 +11,7 @@ repository = "https://github.com/umpty/twinecut"
 
 [workspace.dependencies]
 twinecut-core = { path = "crates/twinecut-core" }
+twinecut-rar = { path = "crates/twinecut-rar" }
 twinecut-system = { path = "crates/twinecut-system" }
 
 [workspace.lints.rust]
@@ -49,3 +50,19 @@ strip = "debuginfo"
 
 [profile.dev.package."*"]
 opt-level = 2
+
+# Keys are made in many rounds, which take minutes in a build for tests otherwise.
+[profile.dev.package.aes]
+opt-level = 3
+
+[profile.dev.package.cbc]
+opt-level = 3
+
+[profile.dev.package.hmac]
+opt-level = 3
+
+[profile.dev.package.sha1]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3

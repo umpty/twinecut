@@ -13,13 +13,13 @@ crates=$(cargo tree --workspace --locked --edges normal,no-proc-macro "${targets
   tr -d '\r' | awk 'NF { print $1 "@" substr($2, 2) }' | sort -u | jq -R . | jq -s .)
 cargo metadata --locked --all-features --format-version 1 | jq -r --argjson crates "$crates" '
   .packages[]
-  | select(.source and (.name + "@" + .version | IN($crates[])))
+  | select((.source or .name == "twinecut-rar") and (.name + "@" + .version | IN($crates[])))
   | (.manifest_path | gsub("\\\\"; "/") | rtrimstr("/Cargo.toml")) as $directory
   | [
       .name,
       .version,
       .license // "see below",
-      $directory + (if .license_file then "/" + .license_file else "" end),
+      $directory + (if .license_file and .source then "/" + .license_file else "" end),
       if .authors == [] then "" else "Copyright (c) " + (.authors | map(sub(" *<.*"; "")) | join(", ")) end
     ]
   | @tsv'

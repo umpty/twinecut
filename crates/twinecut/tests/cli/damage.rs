@@ -198,3 +198,37 @@ fn stopping_leaves_nothing_behind() {
     assert!(matches!(code, Some(130 | 1)), "{code:?} {err}");
     assert_eq!(desk.names(), ["a.tar.gz"]);
 }
+
+/// What was begun has to go also when it may not be changed any more.
+#[test]
+fn a_damaged_archive_with_a_locked_folder_leaves_nothing_behind() {
+    let desk = Desk::new();
+    let whole = Tar::new()
+        .locked_folder("locked/")
+        .locked_folder("locked/inner/")
+        .file("locked/inner/a", b"a")
+        .file("locked/b", &[b'b'; 5000])
+        .done();
+    desk.put("a.tar", &whole);
+    let answer = desk.unpack("a.tar");
+    assert_eq!(answer.code, 0, "{}", answer.err);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for name in ["locked/inner", "locked"] {
+            let path = desk.path(name);
+            let mode = fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o555, "{name}");
+            let mode = fs::Permissions::from_mode(0o755);
+            fs::set_permissions(path, mode).unwrap();
+        }
+    }
+    fs::remove_dir_all(desk.path("locked")).unwrap();
+    // It breaks off in the middle of the last file.
+    desk.put("a.tar", &whole[..whole.len() - 4000]);
+    let answer = desk.unpack("a.tar");
+    assert_eq!(answer.code, 1);
+    assert_eq!(desk.names(), ["a.tar"]);
+    let answer = desk.run(&["unpack", "--keep-damaged", "a.tar"]);
+    assert_eq!(answer.code, 1, "{}", answer.err);
+}
