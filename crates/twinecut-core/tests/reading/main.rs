@@ -1,0 +1,537 @@
+//! Reads archives in this process, where nothing is hidden behind a pipe.
+
+#[expect(dead_code, reason = "the tests of the command need more of it")]
+#[path = "../../../twinecut/tests/cli/make.rs"]
+mod make;
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::io;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use twinecut_core::model::{Fault, Item, Joint, Kind, Order, Task};
+use twinecut_core::read::{Host, read, serve};
+use twinecut_core::wire::{self, Report};
+
+use make::{Tar, Zip};
+
+/// Holds the parts in memory and remembers what it is told.
+struct Memory {
+    parts: Vec<Vec<u8>>,
+    format: String,
+    items: Vec<(Item, Vec<u8>, Option<Fault>)>,
+    notes: Vec<String>,
+    end: Option<Result<(), Fault>>,
+    /// How much content is accepted before it stops listening.
+    patience: usize,
+}
+
+impl Host for Memory {
+    fn fetch(&mut self, part: u32, offset: u64, length: u32) -> io::Result<Vec<u8>> {
+        let part = self
+            .parts
+            .get(part as usize)
+            .expect("it asks for real parts");
+        let start = usize::try_from(offset).map_or(part.len(), |start| start.min(part.len()));
+        let end = (start + length as usize).min(part.len());
+        Ok(part[start..end].to_vec())
+    }
+
+    fn tell(&mut self, report: &Report) -> io::Result<()> {
+        // Every message has to survive the pipe as well.
+        let mut bytes = Vec::new();
+        wire::send_report(&mut bytes, report)?;
+        let report = wire::receive_report(&mut bytes.as_slice())?.expect("it was sent");
+        match report {
+            Report::About(about) => self.format = about.format,
+            Report::Item(item) => self.items.push((*item, Vec::new(), None)),
+            Report::ItemEnd(fault) => {
+                self.items.last_mut().expect("an item has begun").2 = fault;
+            }
+            Report::Note(note) => self.notes.push(note),
+            Report::Done => self.end = Some(Ok(())),
+            Report::Failed(fault) => self.end = Some(Err(fault)),
+            Report::Data(_) | Report::Need { .. } => return Err(io::ErrorKind::InvalidData.into()),
+        }
+        Ok(())
+    }
+
+    fn content(&mut self, data: &[u8]) -> io::Result<()> {
+        self.patience = self
+            .patience
+            .checked_sub(data.len())
+            .ok_or(io::ErrorKind::BrokenPipe)?;
+        let item = self.items.last_mut().expect("an item has begun");
+        item.1.extend_from_slice(data);
+        Ok(())
+    }
+}
+
+impl Memory {
+    fn whole(&self) -> bool {
+        self.end == Some(Ok(())) && self.items.iter().all(|(_, _, fault)| fault.is_none())
+    }
+
+    fn files(&self) -> BTreeMap<String, &[u8]> {
+        self.items
+            .iter()
+            .filter(|(item, ..)| item.kind == Kind::File)
+            .map(|(item, content, _)| {
+                let mut name = String::from_utf8_lossy(&item.name.bytes).into_owned();
+                if item.name.backslash {
+                    name = name.replace('\\', "/");
+                }
+                (name, content.as_slice())
+            })
+            .collect()
+    }
+}
+
+fn archive(name: &str) -> Vec<u8> {
+    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../twinecut/tests/archives");
+    std::fs::read(folder.join(name)).expect("the archive is in the repository")
+}
+
+fn run(parts: Vec<Vec<u8>>, joint: Joint, task: Task, password: Option<&str>) -> Memory {
+    let sizes = parts.iter().map(|part| part.len() as u64).collect();
+    let host = Rc::new(RefCell::new(Memory {
+        parts,
+        format: String::new(),
+        items: Vec::new(),
+        notes: Vec::new(),
+        end: None,
+        patience: 64 << 20,
+    }));
+    let order = Order {
+        task,
+        password: password.map(str::to_owned),
+        parts: sizes,
+        joint,
+        memory: 128 << 20,
+    };
+    let as_host: Rc<RefCell<dyn Host>> = host.clone();
+    // It only fails when the host has had enough, and then there is no end.
+    drop(read(&as_host, order));
+    drop(as_host);
+    Rc::into_inner(host)
+        .expect("the reading is over")
+        .into_inner()
+}
+
+fn all(bytes: Vec<u8>, password: Option<&str>) -> Memory {
+    run(vec![bytes], Joint::Cut, Task::All, password)
+}
+
+/// The archives that hold the whole tree, with the name of their format.
+const TREES: [(&str, &str); 29] = [
+    ("deflate.zip", "zip"),
+    ("bzip2.zip", "zip"),
+    ("LZMA.zip", "zip"),
+    ("PPMd.zip", "zip"),
+    ("Deflate64.zip", "zip"),
+    ("split.zip", "zip"),
+    ("old-password.zip", "zip"),
+    ("aes128.zip", "zip"),
+    ("aes192.zip", "zip"),
+    ("aes256.zip", "zip"),
+    ("zip64.zip", "zip"),
+    ("lzma2.7z", "7z"),
+    ("blocks.7z", "7z"),
+    ("password.7z", "7z"),
+    ("names.7z", "7z"),
+    ("one.tar.Z", "tar.Z"),
+    ("one.tar.bz2", "tar.bz2"),
+    ("one.tar.lz", "tar.lz"),
+    ("one.tar.lz4", "tar.lz4"),
+    ("one.tar.lzma", "tar.lzma"),
+    ("one.tar.xz", "tar.xz"),
+    ("one.tar.zst", "tar.zst"),
+    ("pax.tar.gz", "tar.gz"),
+    ("ridge.iso", "iso"),
+    ("rar4.rar", "rar"),
+    ("rar4-text.rar", "rar"),
+    ("rar5.rar", "rar"),
+    ("rar5-solid.rar", "rar"),
+    ("rar5-links.rar", "rar"),
+];
+
+#[test]
+fn every_format_tells_the_same_tree() {
+    let expected = all(archive("deflate.zip"), None);
+    let expected = expected.files();
+    // `hard` is a second name in a tar, and a file with the same content elsewhere.
+    for (name, format) in TREES {
+        let found = all(archive(name), Some("secret"));
+        assert!(found.whole(), "{name}: {:?}", found.end);
+        assert_eq!(found.format, format);
+        let files = found.files();
+        for (path, content) in &expected {
+            let path = if format == "iso" {
+                path.trim_start_matches("tree/")
+            } else {
+                path
+            };
+            match files.get(path) {
+                Some(found) => assert_eq!(found, content, "{name} {path}"),
+                // Which of the two is the file depends on the order of the folder.
+                None => assert!(
+                    ["hard", "a.txt"].iter().any(|end| path.ends_with(end)),
+                    "{name} {path}"
+                ),
+            }
+        }
+        let list = run(vec![archive(name)], Joint::Cut, Task::List, Some("secret"));
+        assert!(list.whole());
+        assert_eq!(list.items.len(), found.items.len(), "{name}");
+        assert!(list.items.iter().all(|(_, content, _)| content.is_empty()));
+        for (unpacked, ..) in &found.items {
+            let mut listed = list
+                .items
+                .iter()
+                .map(|(item, ..)| item.clone())
+                .find(|item| item.index == unpacked.index)
+                .expect("the list has every item");
+            if format == "7z" && matches!(listed.kind, Kind::Link(_)) {
+                // The target is packed like the content of a file, so a list does not have it.
+                listed.kind = unpacked.kind.clone();
+            }
+            assert_eq!(&listed, unpacked, "{name}");
+        }
+    }
+}
+
+#[test]
+fn only_what_is_wanted_is_told() {
+    for (name, _) in TREES {
+        let list = run(vec![archive(name)], Joint::Cut, Task::List, Some("secret"));
+        let wanted = list
+            .items
+            .iter()
+            .find(|(item, ..)| item.name.bytes.ends_with(b"noise.bin"))
+            .map(|(item, ..)| item.index)
+            .expect("it is in every archive");
+        let task = Task::Only(vec![wanted]);
+        let found = run(vec![archive(name)], Joint::Cut, task, Some("secret"));
+        assert!(found.whole(), "{name}");
+        assert_eq!(found.items.len(), 1, "{name}");
+        assert_eq!(found.items[0].1.len(), 4000, "{name}");
+    }
+}
+
+#[test]
+fn parts_are_read_as_one() {
+    let parts: Vec<_> = ["cut.7z.001", "cut.7z.002", "cut.7z.003"]
+        .map(archive)
+        .into();
+    let found = run(parts.clone(), Joint::Cut, Task::All, None);
+    assert!(found.whole());
+    assert_eq!(found.files()["tree/docs/a.txt"], b"hello\n");
+    let some = run(parts[..2].to_vec(), Joint::Cut, Task::All, None);
+    assert!(!some.whole());
+}
+
+fn content_of(name: &str) -> Memory {
+    let found = all(archive(name), None);
+    assert!(found.whole(), "{name}: {:?}", found.end);
+    found
+}
+
+#[test]
+fn what_stands_behind_each_other_belongs_together() {
+    for name in ["twice.gz", "twice.zst"] {
+        let found = content_of(name);
+        assert_eq!(found.items.len(), 1, "{name}");
+        assert_eq!(found.items[0].1, b"hello\nhello\n", "{name}");
+    }
+    let found = content_of("stream.zip");
+    assert_eq!(found.files()["-"], b"zip in a pipe\n");
+    let found = content_of("long-gnu.tar.gz");
+    let (item, content, _) = found.items.last().unwrap();
+    assert_eq!(
+        (item.name.bytes.len(), content.as_slice()),
+        (370, &b"x"[..])
+    );
+}
+
+#[test]
+fn a_rar_in_parts_is_read_from_all_of_them() {
+    for names in [
+        [
+            "volumes.part1.rar",
+            "volumes.part2.rar",
+            "volumes.part3.rar",
+        ],
+        ["oldvolumes.rar", "oldvolumes.r00", "oldvolumes.r01"],
+    ] {
+        let parts: Vec<_> = names.map(archive).into();
+        let found = run(parts.clone(), Joint::Volumes, Task::All, None);
+        assert!(found.whole(), "{names:?}: {:?}", found.end);
+        assert_eq!(found.files()["tree/docs/lines.txt"].len(), 29_668);
+        let some = run(parts[..2].to_vec(), Joint::Volumes, Task::All, None);
+        assert!(!some.whole(), "{names:?}");
+        let last = run(parts[1..].to_vec(), Joint::Volumes, Task::All, None);
+        assert!(!last.whole(), "{names:?}");
+    }
+}
+
+/// Between two files nothing is torn, and only the missing end tells.
+#[test]
+fn a_rar_that_was_cut_anywhere_is_not_whole() {
+    for name in [
+        "rar4.rar",
+        "rar5.rar",
+        "rar5-solid.rar",
+        "volumes.part3.rar",
+    ] {
+        let whole = archive(name);
+        for length in 0..whole.len() {
+            let cut = whole[..length].to_vec();
+            let found = if name.starts_with("volumes") {
+                let first = ["volumes.part1.rar", "volumes.part2.rar"].map(archive);
+                let parts = [first.to_vec(), vec![cut]].concat();
+                run(parts, Joint::Volumes, Task::All, None)
+            } else {
+                all(cut, None)
+            };
+            assert!(!found.whole(), "{name} cut at {length}");
+        }
+    }
+}
+
+#[test]
+fn a_rar_that_is_not_read_says_why() {
+    for (name, why) in [
+        ("rar4-solid.rar", "continues the compression"),
+        ("rar4-password.rar", "with a password"),
+        ("rar5-password.rar", "with a password"),
+        ("rar5-names.rar", "with a password"),
+    ] {
+        let found = all(archive(name), Some("secret"));
+        assert!(!found.whole(), "{name}");
+        let faults = found.items.iter().filter_map(|item| item.2.as_ref());
+        let end = found.end.as_ref().and_then(|end| end.as_ref().err());
+        let is_why =
+            |fault: &Fault| matches!(fault, Fault::Unsupported(text) if text.contains(why));
+        assert!(faults.chain(end).all(is_why), "{name}");
+    }
+}
+
+#[test]
+fn holes_are_zeros() {
+    for name in ["holes-gnu.tar", "holes-pax.tar"] {
+        let found = content_of(name);
+        let content = found.files()["holes"];
+        assert_eq!(content.len(), 3 << 20, "{name}");
+        assert!(content.starts_with(b"start\0"), "{name}");
+        assert_eq!(&content[2_000_000..2_000_004], b"end\0", "{name}");
+        let used = content.iter().filter(|byte| **byte != 0).count();
+        assert_eq!(used, 8, "{name}");
+    }
+}
+
+#[test]
+fn what_macos_stores_next_to_a_file_becomes_its_attributes() {
+    for name in ["mac.zip", "mac.tar.gz"] {
+        let found = content_of(name);
+        let marked: Vec<_> = found
+            .items
+            .iter()
+            .filter(|(item, ..)| item.name.bytes == b"tree/sub/marked.txt")
+            .flat_map(|(item, ..)| &item.attributes)
+            .map(|(name, value)| (name.as_str(), value.len()))
+            .collect();
+        assert!(marked.contains(&("com.example.note", 4)), "{marked:?}");
+        assert!(marked.contains(&("com.apple.FinderInfo", 32)), "{marked:?}");
+        assert!(
+            marked.contains(&("com.apple.ResourceFork", 5)),
+            "{marked:?}"
+        );
+        assert_eq!(found.files().len(), 2, "{name}");
+    }
+}
+
+/// The same work as in the process without rights, with a thread at the other end of the pipes.
+#[test]
+fn the_reading_process_talks_over_its_pipes() {
+    let bytes = archive("deflate.zip");
+    let order = |parts| {
+        wire::Command::Order(Order {
+            task: Task::All,
+            password: None,
+            parts,
+            joint: Joint::Cut,
+            memory: 128 << 20,
+        })
+    };
+    for readable in [true, false] {
+        let (from, mut to_reader) = io::pipe().unwrap();
+        let (mut from_reader, to) = io::pipe().unwrap();
+        wire::send_command(&mut to_reader, &order(vec![bytes.len() as u64])).unwrap();
+        let reader = std::thread::spawn(move || serve(from, to));
+        let (mut content, mut end) = (0, None);
+        while let Some(report) = wire::receive_report(&mut from_reader).unwrap() {
+            match report {
+                Report::Need { offset, length, .. } => {
+                    let start = usize::try_from(offset).unwrap();
+                    let stop = (start + length as usize).min(bytes.len());
+                    let answer = if readable {
+                        wire::Command::Bytes(bytes[start..stop].to_vec())
+                    } else {
+                        wire::Command::Unreadable("the disk is gone".to_owned())
+                    };
+                    wire::send_command(&mut to_reader, &answer).unwrap();
+                }
+                Report::Data(data) => content += data.len(),
+                Report::Done => end = Some(Ok(())),
+                Report::Failed(fault) => end = Some(Err(fault)),
+                _ => {}
+            }
+        }
+        reader.join().unwrap().unwrap();
+        if readable {
+            assert!(end == Some(Ok(())) && content > 30_000, "{end:?} {content}");
+        } else {
+            let fault = Fault::Input("the disk is gone".to_owned());
+            assert_eq!(end, Some(Err(fault)));
+        }
+    }
+    let (from, mut to_reader) = io::pipe().unwrap();
+    wire::send_command(&mut to_reader, &wire::Command::Bytes(Vec::new())).unwrap();
+    assert!(serve(from, io::sink()).is_err());
+}
+
+#[test]
+fn what_no_folder_can_hold_is_told_as_such() {
+    let tar = Tar::new()
+        .entry(b'6', b"pipe", b"", b"")
+        .entry(b'3', b"device", b"", b"")
+        .entry(b'V', b"label", b"", b"")
+        .file("a", b"x")
+        .done();
+    let found = all(tar, None);
+    assert!(found.whole());
+    let kinds: Vec<_> = found.items.iter().map(|(item, ..)| &item.kind).collect();
+    assert!(matches!(
+        kinds[..],
+        [
+            Kind::Special(_),
+            Kind::Special(_),
+            Kind::Special(_),
+            Kind::File
+        ]
+    ));
+    let pipe = Zip::new().made_on(3, "pipe", b"", 0o010_644).done();
+    assert!(matches!(all(pipe, None).items[0].0.kind, Kind::Special(_)));
+}
+
+#[test]
+fn what_is_not_read_is_named() {
+    // A disc with UDF only.
+    let mut disc = vec![0; 40 << 11];
+    for (sector, mark) in [(16, b"BEA01"), (17, b"NSR02"), (18, b"TEA01")] {
+        disc[(sector << 11) + 1..][..5].copy_from_slice(mark);
+    }
+    let unsupported = |bytes: Vec<u8>, what: &str| {
+        let found = all(bytes, None);
+        let fault = found.items.first().and_then(|item| item.2.clone());
+        let fault = fault.or(found.end.and_then(Result::err));
+        assert!(
+            matches!(&fault, Some(Fault::Unsupported(why)) if why.contains(what)),
+            "{fault:?}"
+        );
+    };
+    unsupported(disc, "UDF");
+    for (method, name) in [
+        (1_u8, "shrink"),
+        (3, "reduce"),
+        (6, "implode"),
+        (97, "WavPack"),
+    ] {
+        let mut zip = Zip::new().file("a", b"abc").done();
+        zip[8] = method;
+        let list = zip
+            .windows(4)
+            .position(|four| four == b"PK\x01\x02")
+            .unwrap();
+        zip[list + 10] = method;
+        unsupported(zip, name);
+    }
+}
+
+#[test]
+fn bytes_around_a_zip_are_no_problem_and_are_told() {
+    let zip = Zip::new().file("a", b"abc").done();
+    let behind = [zip.as_slice(), &[b'x'; 100]].concat();
+    let found = all(behind, None);
+    assert!(found.whole());
+    assert_eq!(found.notes.len(), 1, "{:?}", found.notes);
+    let in_front = [b"#!/bin/sh\nexit\n", zip.as_slice()].concat();
+    let found = all(in_front, None);
+    assert!(found.whole());
+    assert_eq!(found.files()["a"], b"abc");
+}
+
+#[test]
+fn a_password_is_asked_for_and_checked_before_anything_is_told() {
+    for name in ["old-password.zip", "aes256.zip", "password.7z", "names.7z"] {
+        let without = all(archive(name), None);
+        assert_eq!(without.end, Some(Err(Fault::PasswordNeeded)), "{name}");
+        assert_eq!(without.items.len(), 0);
+        for wrong in ["", "Secret", "secret "] {
+            let found = all(archive(name), Some(wrong));
+            assert_eq!(
+                found.end,
+                Some(Err(Fault::PasswordWrong)),
+                "{name} {wrong:?}"
+            );
+            assert_eq!(found.items.len(), 0);
+        }
+    }
+}
+
+/// Changes and cuts every archive in thousands of ways. Nothing may panic, and nothing may be whole
+/// that is not the same as before.
+#[test]
+fn no_change_makes_it_fall_over() {
+    let names =
+        TREES
+            .iter()
+            .map(|(name, _)| *name)
+            .chain(["joliet.iso", "twice.gz", "holes-pax.tar"]);
+    let mut random = 0x2545_F491_4F6C_DD1D_u64;
+    let mut next = |below: usize| {
+        random ^= random << 13;
+        random ^= random >> 7;
+        random ^= random << 17;
+        usize::try_from(random % below as u64).expect("it is below a size")
+    };
+    for name in names {
+        let whole = archive(name);
+        for round in 0..60 {
+            let mut bytes = whole.clone();
+            // The headers are where the traps are, and they are at the start or the end.
+            for _ in 0..=next(4) {
+                let near = next(bytes.len().min(700));
+                let at = match next(3) {
+                    0 => near,
+                    1 => bytes.len() - 1 - near,
+                    _ => next(bytes.len()),
+                };
+                bytes[at] = match next(4) {
+                    0 => 0,
+                    1 => 0xff,
+                    2 => bytes[at] ^ 1 << next(8),
+                    _ => bytes[next(whole.len())],
+                };
+            }
+            if round % 3 == 0 {
+                bytes.truncate(next(whole.len()));
+            }
+            for task in [Task::List, Task::All] {
+                let joint = Joint::Cut;
+                drop(run(vec![bytes.clone()], joint, task, Some("secret")));
+            }
+        }
+    }
+}

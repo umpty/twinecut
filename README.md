@@ -25,8 +25,57 @@ Run the same command again to update. With Homebrew: `brew install umpty/tap/twi
 ## Usage
 
 ```sh
-twinecut
+twinecut unpack photos.zip
 ```
+
+```
+/home/kim/Downloads/photos
+```
+
+A single file or folder in the archive is put next to it. More than one gets a folder with the name of the archive. Nothing that exists is ever replaced: the new one is called `photos 2`.
+
+```sh
+twinecut list photos.zip
+twinecut test photos.zip
+twinecut unpack --only docs/manual.pdf --to ~/Desktop release.tar.gz
+twinecut unpack --password-file secret.txt backup.7z.001
+```
+
+`twinecut help unpack` describes every option, the JSON output and the exit codes. `twinecut completions <shell>` prints a completion script and `twinecut man` the manual page.
+
+### What it reads
+
+| | |
+|---|---|
+| zip | Also with a password, in parts (`.z01`, `.zip.001`), larger than 4 GB, and compressed with deflate64, bzip2, lzma, xz, zstd or ppmd |
+| 7z | Also with a password, with encrypted names and in parts. Not with bzip2 in it |
+| rar | RAR 3 to 5, also in parts. No passwords, no solid archives of RAR 3 and 4, nothing of RAR 2 and RAR 7 |
+| tar | Plain, or in gz, bz2, xz, zst, lz, lz4, lzma or Z |
+| iso | ISO 9660 with the names of Joliet and Rock Ridge. Not UDF |
+| gz, bz2, xz, zst, lz, lz4, lzma, Z | A single compressed file |
+
+What it cannot read it names, and the exit code is 1.
+
+### What reads the archive can do nothing else
+
+The bytes of a stranger are read by a process of its own. It cannot open a file, reach the network, start a program or use more than 4 GiB of memory. It gets the archive over one pipe and tells the names and contents over another. The process that writes the files checks every name again. How the rights are taken away depends on the system:
+
+| | |
+|---|---|
+| Linux | seccomp, and Landlock where the kernel has it |
+| macOS | the sandbox of the system |
+| Windows | an AppContainer without capabilities. It can still read what Windows shows to every application, such as its own system folder |
+
+When this does not work, twinecut reads nothing.
+
+### What comes out
+
+- Permissions, times, links and extended attributes are kept where the archive has them and the system knows them. Owners, access control lists and the bits that give a program the rights of its owner are not.
+- When the archive was marked as a download, on macOS or Windows, everything in it is marked too.
+- A name in an old character set is recognised. When two are equally likely, twinecut asks, or stops in a script and says how to choose.
+- Names that Windows does not take, such as `con.txt` or `what?`, are changed there, and the output says so.
+- Left out and named, with exit code 1: paths that lead out of the folder, links that point out of it, and devices. On Windows also links, when the user may not create them.
+- A damaged archive leaves nothing behind. `--keep-damaged` keeps what could be read, in a folder that says that it is damaged.
 
 ## Development
 

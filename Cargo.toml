@@ -11,6 +11,7 @@ repository = "https://github.com/umpty/twinecut"
 
 [workspace.dependencies]
 twinecut-core = { path = "crates/twinecut-core" }
+twinecut-system = { path = "crates/twinecut-system" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
@@ -45,3 +46,6 @@ must_use_candidate = "allow"
 codegen-units = 1
 lto = "thin"
 strip = "debuginfo"
+
+[profile.dev.package."*"]
+opt-level = 2
