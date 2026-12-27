@@ -7,6 +7,7 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::thread::ScopedJoinHandle;
 use std::time::Duration;
 
 use twinecut_system::{End, confined, free_space, rename_new};
@@ -18,6 +19,7 @@ fn main() -> std::io::Result<()> {
     if std::env::args().nth(1).as_deref() == Some(PROBE) {
         return probe::main();
     }
+    many_can_start_at_the_same_time();
     a_confined_process_can_do_nothing_but_talk();
     the_probe_would_notice_every_right();
     a_confined_process_gets_no_more_memory_than_it_may_have();
@@ -83,6 +85,19 @@ fn run(folder: &Path, last: &str) -> (String, End) {
     // Stopping the process in the middle is what one of the tests is about.
     drop(started.output.read_to_string(&mut told));
     (told, started.process.wait().expect("the desk works"))
+}
+
+fn many_can_start_at_the_same_time() {
+    let start = || {
+        let folder = tempfile::tempdir().expect("the test works");
+        run(folder.path(), "").1
+    };
+    let ends = std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..12).map(|_| scope.spawn(start)).collect();
+        let ends = threads.into_iter().map(ScopedJoinHandle::join);
+        ends.collect::<Result<Vec<_>, _>>()
+    });
+    assert_eq!(ends.expect("all of them start"), [End::Success; 12]);
 }
 
 fn a_confined_process_can_do_nothing_but_talk() {

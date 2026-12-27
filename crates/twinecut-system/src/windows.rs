@@ -47,7 +47,7 @@ use crate::{Confined, End, not_confined};
 const CONTAINER: &str = "umpty.twinecut.reader";
 /// `ERROR_ALREADY_EXISTS` as a result of the newer calls.
 const KNOWN_ALREADY: i32 = 0x8007_00B7_u32.cast_signed();
-const MOST_TRIES: u32 = 50;
+const MOST_TRIES: u32 = 100;
 const PAUSE: Duration = Duration::from_millis(20);
 const PIPE_SIZE: u32 = 1 << 20;
 /// What a program returns that Windows could not give any more memory: `STATUS_NO_MEMORY`, and the
@@ -100,21 +100,7 @@ fn wide(text: &OsStr) -> Vec<u16> {
 struct Container(PSID);
 
 impl Container {
-    /// Two programs that make it at the same moment get in the way of each other.
     fn new() -> io::Result<Self> {
-        let mut tries = 0;
-        loop {
-            match Self::make() {
-                Err(_) if tries < MOST_TRIES => {
-                    tries += 1;
-                    std::thread::sleep(PAUSE);
-                }
-                result => return result,
-            }
-        }
-    }
-
-    fn make() -> io::Result<Self> {
         let name = wide(OsStr::new(CONTAINER));
         let mut sid = null_mut();
         // Windows only starts something in a container that it knows, so the first time makes it.
@@ -256,6 +242,21 @@ impl Drop for Attributes {
 
 pub(crate) fn confined(program: &Path, argument: &str, memory: u64) -> io::Result<Confined> {
     let program = std::path::absolute(program)?;
+    let mut tries = 0;
+    loop {
+        // While another process makes the container for the first time, Windows already says that it
+        // exists, but cannot start anything in it yet.
+        match start(&program, argument, memory) {
+            Err(_) if tries < MOST_TRIES && program.exists() => {
+                tries += 1;
+                std::thread::sleep(PAUSE);
+            }
+            result => return result,
+        }
+    }
+}
+
+fn start(program: &Path, argument: &str, memory: u64) -> io::Result<Confined> {
     let container = Container::new()?;
     let rights = SECURITY_CAPABILITIES {
         AppContainerSid: container.0,
@@ -281,7 +282,7 @@ pub(crate) fn confined(program: &Path, argument: &str, memory: u64) -> io::Resul
     startup.lpAttributeList = attributes.memory.as_mut_ptr().cast();
 
     let mut line = OsString::from("\"");
-    line.push(&program);
+    line.push(program);
     line.push("\" ");
     line.push(argument);
     let mut line = wide(&line);
