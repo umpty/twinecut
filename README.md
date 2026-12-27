@@ -8,7 +8,24 @@ Not released yet.
 
 ## Install and update
 
-Linux and macOS:
+The application, with the command in it:
+
+| System | Package | |
+|---|---|---|
+| macOS 11 or newer | `.dmg` | Drag twinecut to Applications |
+| Windows 10 or newer | `twinecut-app-*.zip` | Unpack it where it can stay |
+| Debian, Ubuntu | `.deb` | `sudo apt install ./twinecut-*.deb` |
+| Fedora | `.rpm` | `sudo dnf install ./twinecut-*.rpm` |
+
+An update is the next package, installed the same way. The packages are not signed by Apple or Microsoft. macOS refuses the first start of a file from a browser: open System Settings, Privacy & Security, and click Open Anyway. Windows shows a warning: click More info, then Run anyway.
+
+twinecut does not take over any kind of file. To open archives with it:
+
+- macOS: select an archive, press ⌘I, choose twinecut under Open with and click Change All.
+- Windows: right click an archive, choose Open with, Choose another app, and find `twinecut-window.exe`.
+- Linux: `xdg-mime default twinecut.desktop application/zip application/x-7z-compressed application/vnd.rar`.
+
+Only the command, on Linux and macOS:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/umpty/install/main/install.sh | sh -s -- twinecut
@@ -23,6 +40,12 @@ Windows:
 Run the same command again to update. With Homebrew: `brew install umpty/tap/twinecut` and `brew upgrade`.
 
 ## Usage
+
+A double click unpacks an archive next to itself. A window only comes when it takes longer than a moment, or when there is something to answer or to read: a password, two ways to read the names, damage, something left out.
+
+Open the application itself to look inside an archive and take out one file, to unpack several, and for the settings. Archives can be dropped on the window.
+
+### In a terminal
 
 ```sh
 twinecut unpack photos.zip

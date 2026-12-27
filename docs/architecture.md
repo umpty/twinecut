@@ -14,15 +14,17 @@ The program gets the path of an archive from a person or a script and writes fil
 | `twinecut-core`, `place` | Writes: the hidden folder, names, links, attributes, the mark of a download | `names`, `mark` |
 | `twinecut-core`, `charset` | Guesses the character set of names | |
 | `twinecut-system` | Starting a process without rights, free space, renaming without replacing. The only crate with `unsafe` | |
+| `app` | The application, a workspace of its own because of the libraries it needs. `jobs` runs the archives, `inside` holds what one is made of, `shell` connects both to the window and the system | `twinecut-core` |
+| `window` | What the window shows, in TypeScript. Gets states and sends answers, and knows no path except of the archive that it asks a password for | |
 | `twinecut` | The command. Started with one secret word it is the reading process itself | `twinecut-core` |
 
 ## Concurrency
 
-Two processes and two pipes. The reading process only speaks, and waits only after it asked for bytes, so the two never wait for each other. One thread does the work on each side. On macOS one more thread looks fifty times a second how much memory the reading process uses, because the system has no limit for it.
+Two processes and two pipes for every archive. The reading process only speaks, and waits only after it asked for bytes, so the two never wait for each other. One thread does the work on each side. On macOS one more thread looks fifty times a second how much memory the reading process uses, because the system has no limit for it.
 
 ## Data
 
-Nothing is stored between runs. While an archive is unpacked there is a folder `.twinecut-` with a random name next to where the result will be. It is removed when anything goes wrong. Only `kill -9` or a power failure leaves it behind.
+The command stores nothing between runs. The application keeps the four switches of its settings in `settings.json`, in the folder that the system has for that. While an archive is unpacked there is a folder `.twinecut-` with a random name next to where the result will be. It is removed when anything goes wrong. Only `kill -9` or a power failure leaves it behind.
 
 ## Flows
 
@@ -46,6 +48,7 @@ Unpacking:
 | Memory | Dictionaries, long names | The system | Using all of it | 4 GiB for the reading process, enforced by the system, on macOS by looking |
 | Trust in a download | The mark of the archive | `mark` | A program from the internet that starts without a question | The mark is put on every file before its content |
 | The user | Names | Every output | A name that hides its ending or writes on the terminal | One function shows names, and replaces what is invisible |
+| What the application may do | Names in the window | The messages of the window | A name that becomes part of the page | Names are only ever set as text. The page has a strict policy, loads nothing from anywhere, and can only send the messages in `shell` |
 | Passwords | The person | | Leaking | Read from a file, the environment or the terminal, never from an option. Sent over the pipe, never printed |
 
 What the reading process cannot do, and by which means:
@@ -58,8 +61,10 @@ What the reading process cannot do, and by which means:
 
 On every system the process checks this itself before it reads a byte, and ends when it still has a right that it should not have. `sandbox-exec` is marked as outdated by Apple, without a successor for programs like this one. If it disappears, twinecut stops with an error instead of reading without it.
 
+The application reads archives with the `twinecut` that lies next to it. The process of the web view is that of the system and never gets the content of an archive, only names.
+
 Out of scope: other programs of the same user that change the hidden folder while it is written, and faults in the kernel.
 
 ## Constraints
 
-macOS 11, Linux with kernel 3.17, Windows 10. The reference machine is a worker of GitHub, `ubuntu-latest`. The budgets are in the [brief](brief.md#budgets).
+macOS 11, Linux with kernel 3.17, Windows 10. The reference machine is a worker of GitHub, `ubuntu-latest`. The application needs WebKitGTK 4.1 on Linux, and on Windows the WebView2 that is part of Windows 11 and of current versions of Windows 10. The budgets are in the [brief](brief.md#budgets).
