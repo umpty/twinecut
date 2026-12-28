@@ -108,4 +108,11 @@ cd want-text
 pack rar6 -ma4 -s -m5 -mc16:1t+ "$out/text-full.rar" text
 pack rar6 -ma4 -s -m5 -mc63:2t+ "$out/text-long.rar" text
 cd ..
+# Programs, for which RAR turns the targets of calls into other numbers.
+mkdir -p want-program/program
+cp "$(command -v bash)" "$(command -v tar)" want-program/program
+cd want-program
+pack rar "$out/program-5.rar" program
+pack rar6 -ma4 -m5 "$out/program-4.rar" program
+cd ..
 exit "$failed"

@@ -47,6 +47,7 @@ for archive in "$archives"/*; do
     holes*) want=$work/want-holes ;;
     long*) want=$work/want-long parts='%s' ;;
     text-*) want=$work/want-text parts='%s' ;;
+    program-*) want=$work/want-program parts='%s' ;;
     lines*) want=$work/want-lines parts='%s' ;;
     twice* | stream*) want=$work/want-${name%%.*} parts='%s' ;;
     bcj2*) want=$work/want-bcj2 parts='%s' ;;
