@@ -233,7 +233,7 @@ pub(crate) fn unpack(arguments: &Unpack, output: &mut Output) -> Result<u8, Fail
         tell(common, &shown, &outcome, error, output)?;
         if arguments.trash
             && outcome.path.is_some()
-            && outcome.is_complete()
+            && outcome.is_exact()
             && let Err(error) = trash::delete_all(&parts)
         {
             code = FAILED;

@@ -6,6 +6,7 @@
 )]
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -28,6 +29,12 @@ const MAIN: &str = "main";
 const PATIENCE: Duration = Duration::from_millis(400);
 /// So long the window shows that everything went well, before it goes.
 const FAREWELL: Duration = Duration::from_millis(900);
+
+/// The longest that quitting waits for the jobs to remove what they have begun.
+const QUIT_WAIT: Duration = Duration::from_secs(10);
+
+/// Set while the process is on its way out, when nobody listens to the window any more.
+static QUITTING: AtomicBool = AtomicBool::new(false);
 
 struct Desk {
     jobs: Jobs,
@@ -353,6 +360,9 @@ fn open_window(app: &AppHandle) {
 
 /// Hears about every change of a job.
 fn changed(app: &AppHandle, change: Change<'_>) {
+    if QUITTING.load(Ordering::SeqCst) {
+        return;
+    }
     let job = match change {
         Change::Now(job) => job,
         Change::Gone(id) => {
@@ -585,23 +595,17 @@ fn handle(app: &AppHandle, event: RunEvent) {
             let desk = app.state::<Desk>();
             let busy = desk.jobs.all().iter().any(|job| !job.state.is_over());
             if busy {
-                desk.jobs.stop_all();
                 api.prevent_exit();
                 let app = app.clone();
                 std::thread::spawn(move || {
-                    // Every job removes what it has begun before it is off the list.
-                    while app
-                        .state::<Desk>()
-                        .jobs
-                        .all()
-                        .iter()
-                        .any(|job| !job.state.is_over())
-                    {
-                        std::thread::sleep(Duration::from_millis(20));
-                    }
+                    app.state::<Desk>().jobs.stop_and_wait(QUIT_WAIT);
                     app.exit(0);
                 });
             }
+        }
+        RunEvent::Exit => {
+            QUITTING.store(true, Ordering::SeqCst);
+            app.state::<Desk>().jobs.stop_and_wait(QUIT_WAIT);
         }
         _ => {}
     }

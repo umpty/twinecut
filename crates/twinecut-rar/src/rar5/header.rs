@@ -31,7 +31,7 @@
 
 use std::io::{Read, Seek, SeekFrom};
 
-use crate::archive::{Part, VolumeScan};
+use crate::archive::{settle, Part, VolumeScan};
 use crate::crc32;
 use crate::crypt::{Cipher, Keys5, Secrets, BLOCK};
 use crate::entry::{Checksum, DataInfo, EntryKind, HostOs, Method, NameEncoding, Segment};
@@ -223,9 +223,30 @@ pub(crate) fn scan_volume<R: Read + Seek>(
     entries_so_far: u32,
     secrets: &Secrets,
 ) -> Result<VolumeScan> {
+    let mut scan = VolumeScan::default();
+    let result = scan_into(
+        src,
+        start,
+        volume,
+        limits,
+        entries_so_far,
+        secrets,
+        &mut scan,
+    );
+    settle(limits, scan, result)
+}
+
+fn scan_into<R: Read + Seek>(
+    src: &mut R,
+    start: u64,
+    volume: u32,
+    limits: &Limits,
+    entries_so_far: u32,
+    secrets: &Secrets,
+    scan: &mut VolumeScan,
+) -> Result<()> {
     let mut keys: Option<Keys5> = None;
     let len = src.seek(SeekFrom::End(0))?;
-    let mut scan = VolumeScan::default();
     let mut pos = start + SIGNATURE.len() as u64;
     let mut count = entries_so_far;
     let mut main_seen = false;
@@ -320,9 +341,6 @@ pub(crate) fn scan_volume<R: Read + Seek>(
                 if !main_seen {
                     return Err(Error::Corrupt("file header before the main header"));
                 }
-                if data_end > len {
-                    return Err(Error::Truncated);
-                }
                 count += 1;
                 if count > limits.max_entries {
                     return Err(Error::Limit(LimitKind::Entries));
@@ -331,6 +349,9 @@ pub(crate) fn scan_volume<R: Read + Seek>(
                 let part = file_header(block, header_end, volume, service, secrets)?;
                 if !service {
                     scan.parts.push(part);
+                }
+                if data_end > len {
+                    return Err(Error::Truncated);
                 }
                 pos = data_end;
             }
@@ -360,7 +381,7 @@ pub(crate) fn scan_volume<R: Read + Seek>(
             }
         }
     }
-    Ok(scan)
+    Ok(())
 }
 
 /// Calls `f(type, data)` for each record of an extra area.

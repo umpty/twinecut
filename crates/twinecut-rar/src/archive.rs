@@ -38,6 +38,24 @@ pub(crate) struct VolumeScan {
     /// RAR 5: the end of archive header says whether another volume follows.
     pub more_volumes: Option<bool>,
     pub end_found: bool,
+    /// The volume ends in the middle of a block.
+    pub cut: bool,
+}
+
+/// Turns the end of a volume in the middle of a block into a cut volume, when that is allowed.
+pub(crate) fn settle(
+    limits: &Limits,
+    mut scan: VolumeScan,
+    result: Result<()>,
+) -> Result<VolumeScan> {
+    match result {
+        Ok(()) => Ok(scan),
+        Err(Error::Truncated) if limits.partial => {
+            scan.cut = true;
+            Ok(scan)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 /// Where extracted bytes go, with the running checksums and a hard stop at the declared size.
@@ -148,6 +166,7 @@ pub struct Archive<R> {
     written: u64,
     solid_state: Option<SolidState>,
     is_complete: bool,
+    is_cut: bool,
 }
 
 impl<R> std::fmt::Debug for Archive<R> {
@@ -170,6 +189,12 @@ impl<R> Archive<R> {
     /// Every volume has the mark of its end. An archive that was cut between two files has not.
     pub fn is_complete(&self) -> bool {
         self.is_complete
+    }
+
+    /// The archive ends in the middle of a block or of the data of a file, which only
+    /// [`Limits::partial`] lets it list.
+    pub fn is_cut(&self) -> bool {
+        self.is_cut
     }
 }
 
@@ -215,6 +240,9 @@ impl<R: Read + Seek> Archive<R> {
         let mut count = scan0.parts.len() as u32;
         let mut scans = vec![scan0];
         while let Some(last) = scans.last() {
+            if last.cut {
+                break;
+            }
             let pending = last.parts.last().is_some_and(|p| p.split_after);
             let more = last.is_volume && last.more_volumes.unwrap_or(true);
             if !pending && !more {
@@ -255,7 +283,8 @@ impl<R: Read + Seek> Archive<R> {
             volumes.push(src);
             scans.push(s);
         }
-        let is_complete = scans.iter().all(|scan| scan.end_found);
+        let is_cut = scans.iter().any(|scan| scan.cut);
+        let is_complete = !is_cut && scans.iter().all(|scan| scan.end_found);
         let entries = merge(scans)?;
         Ok(Self {
             volumes,
@@ -266,6 +295,7 @@ impl<R: Read + Seek> Archive<R> {
             written: 0,
             solid_state: None,
             is_complete,
+            is_cut,
         })
     }
 

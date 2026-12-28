@@ -232,3 +232,67 @@ fn a_damaged_archive_with_a_locked_folder_leaves_nothing_behind() {
     let answer = desk.run(&["unpack", "--keep-damaged", "a.tar"]);
     assert_eq!(answer.code, 1, "{}", answer.err);
 }
+
+#[test]
+fn what_is_whole_of_a_cut_rar_is_kept_and_no_cut_file_is_called_whole() {
+    let names = [
+        "rar4.rar",
+        "rar5.rar",
+        "rar4-solid.rar",
+        "rar5-solid.rar",
+        "rar/sound4.rar",
+        "rar/text4.rar",
+    ];
+    for name in names {
+        let desk = Desk::new();
+        let from = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/archives");
+        let whole = fs::read(from.join(name)).unwrap();
+        desk.put("cut.rar", &whole);
+        assert_eq!(desk.unpack("cut.rar").code, 0, "{name}");
+        let wanted: std::collections::BTreeMap<_, _> = desk
+            .state()
+            .into_iter()
+            .filter(|(key, _)| key != "cut.rar")
+            .map(|(key, value)| (key.trim_start_matches("cut/").to_owned(), value))
+            .collect();
+        let mut most = 0;
+        for percent in (30..100).step_by(5) {
+            let desk = Desk::new();
+            desk.put("cut.rar", &whole[..whole.len() * percent / 100]);
+            let plain = desk.unpack("cut.rar");
+            assert_eq!(plain.code, 1, "{name} at {percent}");
+            assert_eq!(desk.names(), ["cut.rar"], "{name} at {percent}");
+            let kept = desk.run(&["unpack", "--keep-damaged", "cut.rar"]);
+            assert_eq!(kept.code, 1, "{name} at {percent}");
+            let mut found = 0;
+            for (key, value) in desk.state() {
+                let Some(key) = key.strip_prefix("cut (damaged)/") else {
+                    continue;
+                };
+                if key.is_empty() || key.ends_with('/') || key.ends_with(".damaged") {
+                    continue;
+                }
+                assert_eq!(wanted.get(key), Some(&value), "{name} at {percent}: {key}");
+                found += 1;
+            }
+            most = most.max(found);
+        }
+        assert!(most > 0, "{name} keeps nothing");
+    }
+}
+
+#[test]
+fn a_zip_with_an_empty_end_record_in_front_of_content_is_damaged() {
+    let desk = Desk::new();
+    let mut zip = Zip::new().file("a", &[7; 3000]).done();
+    let end = zip.len() - 22;
+    zip[end + 8..end + 20].fill(0);
+    desk.put("a.zip", &zip);
+    let answer = desk.unpack("a.zip");
+    assert_eq!(answer.code, 1, "{}", answer.err);
+    assert!(answer.err.contains("it is damaged"), "{}", answer.err);
+    assert_ne!(desk.run(&["test", "a.zip"]).code, 0);
+    let empty = [b"PK\x05\x06".as_slice(), &[0; 18]].concat();
+    desk.put("b.zip", &empty);
+    assert_eq!(desk.run(&["test", "b.zip"]).code, 0);
+}

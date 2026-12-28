@@ -66,4 +66,9 @@ impl Outcome {
     pub fn is_complete(&self) -> bool {
         self.left_out.is_empty() && self.damaged.is_empty()
     }
+
+    /// Whether everything that is in the archive is here under the name that it has there.
+    pub fn is_exact(&self) -> bool {
+        self.is_complete() && self.renamed.is_empty()
+    }
 }

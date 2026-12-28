@@ -346,6 +346,21 @@ impl Jobs {
         }
     }
 
+    /// Stops everything and waits until it has cleaned up, but never longer than `limit`.
+    pub(crate) fn stop_and_wait(&self, limit: Duration) -> bool {
+        let end = Instant::now() + limit;
+        loop {
+            self.stop_all();
+            if self.all().iter().all(|job| job.state.is_over()) {
+                return true;
+            }
+            if Instant::now() >= end {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     /// Makes an archive and returns how it ended. `None` when it was stopped.
     fn make(
         &self,
@@ -461,6 +476,12 @@ fn done(outcome: &Outcome, trash: Option<&[PathBuf]>) -> State {
             why: left.why.to_string(),
         });
     }
+    for renamed in &outcome.renamed {
+        problems.push(Line {
+            name: names::shown(&renamed.name),
+            why: format!("is now {}", names::shown(&renamed.now)),
+        });
+    }
     for damaged in &outcome.damaged {
         problems.push(Line {
             name: names::shown(damaged.name.as_deref().unwrap_or_default()),
@@ -469,7 +490,7 @@ fn done(outcome: &Outcome, trash: Option<&[PathBuf]>) -> State {
     }
     problems.truncate(MOST_LINES);
     let mut trashed = false;
-    if let Some(parts) = trash.filter(|_| outcome.is_complete()) {
+    if let Some(parts) = trash.filter(|_| outcome.is_exact()) {
         match trash::delete_all(parts) {
             Ok(()) => trashed = true,
             Err(error) => problems.push(Line {
@@ -774,6 +795,56 @@ mod tests {
     }
 
     #[test]
+    fn a_cut_rar_offers_to_keep_what_is_whole() {
+        let desk = Desk::new();
+        let file = desk.real("rar4.rar");
+        let whole = fs::read(&file).unwrap();
+        fs::write(&file, &whole[..whole.len() * 85 / 100]).unwrap();
+        let id = desk.start(file);
+        let state = desk.next();
+        assert!(
+            matches!(&state, State::Damaged { problems } if !problems.is_empty()),
+            "{state:?}"
+        );
+        desk.jobs.answer(id, Answer::Keep, &Choices::default());
+        let State::Done { name, files, .. } = desk.next() else {
+            panic!("it was asked to keep it");
+        };
+        assert_eq!(name, "rar4 (damaged)");
+        assert_ne!(files, 0);
+    }
+
+    fn changed_name(trash: bool) -> (bool, Vec<Line>, bool) {
+        let desk = Desk::new();
+        let file = desk.real("long-name.zip");
+        let choices = Choices {
+            trash,
+            ..Choices::default()
+        };
+        desk.jobs.start(Wish::all_of(file.clone()), &choices);
+        let State::Done {
+            problems, trashed, ..
+        } = desk.next()
+        else {
+            panic!("it can be unpacked");
+        };
+        (trashed, problems, file.exists())
+    }
+
+    #[test]
+    fn a_changed_name_is_shown() {
+        let (_, problems, _) = changed_name(false);
+        assert_eq!(problems.len(), 1);
+        assert!(problems[0].why.starts_with("is now "), "{problems:?}");
+    }
+
+    #[test]
+    fn an_archive_with_a_changed_name_is_not_trashed() {
+        let (trashed, _, stays) = changed_name(true);
+        assert!(!trashed && stays);
+    }
+
+    #[test]
     fn a_file_that_is_no_archive_fails_with_a_reason() {
         let desk = Desk::new();
         let file = desk.folder.path().join("a.zip");
@@ -785,6 +856,19 @@ mod tests {
         assert!(why.contains("not an archive"), "{why}");
         desk.start(desk.folder.path().join("missing"));
         assert!(matches!(desk.next(), State::Failed { .. }));
+    }
+
+    #[test]
+    fn stopping_for_a_quit_waits_until_the_jobs_are_gone() {
+        let desk = Desk::new();
+        let file = desk.real("aes256.zip");
+        for _ in 0..4 {
+            desk.start(file.clone());
+        }
+        assert_eq!(desk.next(), State::Password { wrong: false });
+        assert!(desk.jobs.stop_and_wait(Duration::from_secs(60)));
+        assert_eq!(desk.jobs.all(), [] as [Job; 0]);
+        assert!(desk.jobs.stop_and_wait(Duration::ZERO));
     }
 
     #[test]

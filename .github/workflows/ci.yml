@@ -62,7 +62,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        exclude: ${{ fromJSON(github.event_name == 'push' && '[{"os":"macos-latest"}]' || '[]') }}
+        exclude: ${{ fromJSON((github.event_name == 'schedule' || startsWith(github.event.pull_request.title, 'Release v')) && '[]' || '[{"os":"macos-latest"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     defaults:

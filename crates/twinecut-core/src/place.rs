@@ -20,6 +20,7 @@ use crate::report::{Left, LeftOut, Renamed};
 
 const PREFIX: &str = ".twinecut-";
 const MAX_DEPTH: usize = 200;
+/// The longest name, in what the disk counts: UTF-16 units on macOS and Windows, bytes elsewhere.
 const MAX_NAME: usize = 255;
 const MAX_TRIES: u32 = 10_000;
 /// Room that stays free on the disk, as a part of what was free, and at most.
@@ -192,7 +193,7 @@ impl Place {
             return Ok(None);
         }
         for part in &mut parts {
-            changed |= shorten(part);
+            changed |= shorten(part, Count::HERE);
         }
         let Some(last) = parts.pop() else {
             return Ok(Some((name, self.hidden.clone())));
@@ -200,7 +201,15 @@ impl Place {
         let mut folder = self.hidden.clone();
         for part in &parts {
             folder.push(part);
-            match fs::create_dir(&folder) {
+            let mut made = fs::create_dir(&folder);
+            if made.as_ref().is_err_and(is_too_long)
+                && let Some(tighter) = tighter(&folder)
+            {
+                folder = tighter;
+                changed = true;
+                made = fs::create_dir(&folder);
+            }
+            match made {
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                     if !folder.symlink_metadata().is_ok_and(|kind| kind.is_dir()) {
                         self.leave_out(&name, Left::Taken);
@@ -224,6 +233,14 @@ impl Place {
             });
         }
         Ok(Some((name, path)))
+    }
+
+    fn say_renamed(&mut self, name: &str, path: &Path) {
+        let now = self.shown_path(path);
+        self.renamed.push(Renamed {
+            name: name.to_owned(),
+            now,
+        });
     }
 
     fn without_lifted(&self, name: &str) -> String {
@@ -349,8 +366,17 @@ impl Place {
         path: PathBuf,
         modified: Option<SystemTime>,
     ) -> Result<(), Trouble> {
+        let mut path = path;
         if path != self.hidden {
-            match fs::create_dir(&path) {
+            let mut made = fs::create_dir(&path);
+            if made.as_ref().is_err_and(is_too_long)
+                && let Some(tighter) = tighter(&path)
+            {
+                self.say_renamed(name, &tighter);
+                path = tighter;
+                made = fs::create_dir(&path);
+            }
+            match made {
                 Ok(()) => self.put_mark(&path),
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                     if !path.symlink_metadata().is_ok_and(|kind| kind.is_dir()) {
@@ -379,8 +405,16 @@ impl Place {
         path: PathBuf,
         modified: Option<SystemTime>,
     ) -> Result<Open, Trouble> {
-        let path = self.unused(&name, path);
-        let file = match new_file(&path, item.windows) {
+        let mut path = self.unused(&name, path);
+        let mut made = new_file(&path, item.windows);
+        if made.as_ref().is_err_and(is_too_long)
+            && let Some(tighter) = tighter(&path)
+        {
+            path = self.unused(&name, tighter);
+            self.say_renamed(&name, &path);
+            made = new_file(&path, item.windows);
+        }
+        let file = match made {
             Err(error) if is_bad_name(&error) => {
                 // A name that this disk does not take still has content that somebody wants.
                 let plain: String = name
@@ -733,20 +767,70 @@ pub enum Folder {
     Always,
 }
 
+/// What a disk counts a name in.
+#[derive(Clone, Copy)]
+enum Count {
+    Bytes,
+    Units,
+}
+
+impl Count {
+    const HERE: Self = if cfg!(any(windows, target_os = "macos")) {
+        Self::Units
+    } else {
+        Self::Bytes
+    };
+
+    fn of(self, letter: char) -> usize {
+        match self {
+            Self::Bytes => letter.len_utf8(),
+            Self::Units => letter.len_utf16(),
+        }
+    }
+
+    fn all(self, text: &str) -> usize {
+        text.chars().map(|letter| self.of(letter)).sum()
+    }
+}
+
 /// Cuts a name that is too long for a disk, and keeps its ending.
-fn shorten(part: &mut String) -> bool {
-    if part.len() <= MAX_NAME {
+fn shorten(part: &mut String, count: Count) -> bool {
+    if count.all(part) <= MAX_NAME {
         return false;
     }
     let ending = match part.rsplit_once('.') {
-        Some((_, ending)) if ending.len() <= 10 => format!(".{ending}"),
+        Some((_, ending)) if count.all(ending) <= 10 => format!(".{ending}"),
         _ => String::new(),
     };
-    let most = MAX_NAME - ending.len() - 8;
-    let end = (0..=most).rev().find(|at| part.is_char_boundary(*at));
-    part.truncate(end.unwrap_or(0));
+    let most = MAX_NAME.saturating_sub(count.all(&ending) + 8);
+    let mut used = 0;
+    let end = part
+        .char_indices()
+        .find(|(_, letter)| {
+            used += count.of(*letter);
+            used > most
+        })
+        .map_or(part.len(), |(at, _)| at);
+    part.truncate(end);
     part.push_str(&ending);
     true
+}
+
+/// The same path with its last name cut to what every disk takes.
+fn tighter(path: &Path) -> Option<PathBuf> {
+    let mut name = path.file_name()?.to_string_lossy().into_owned();
+    shorten(&mut name, Count::Bytes).then(|| path.with_file_name(name))
+}
+
+/// Whether the disk refused the name for being too long.
+fn is_too_long(error: &io::Error) -> bool {
+    #[cfg(unix)]
+    let refused = error
+        .raw_os_error()
+        .is_some_and(|code| rustix::io::Errno::NAMETOOLONG.raw_os_error() == code);
+    #[cfg(not(unix))]
+    let refused = matches!(error.raw_os_error(), Some(206));
+    refused
 }
 
 /// Whether the disk refused the name and not the content.
@@ -921,6 +1005,23 @@ fn unlock(path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_are_counted_the_way_the_disk_counts_them() {
+        let korean = "\u{1100}\u{1161}".repeat(54) + "A.docx";
+        assert_eq!(korean.len(), 330);
+        let mut units = korean.clone();
+        assert!(!shorten(&mut units, Count::Units));
+        let mut bytes = korean.clone();
+        assert!(shorten(&mut bytes, Count::Bytes));
+        assert!(bytes.len() <= MAX_NAME && bytes.ends_with("docx"));
+        let mut long = "\u{10348}".repeat(130) + ".txt";
+        assert!(shorten(&mut long, Count::Units));
+        assert!(long.encode_utf16().count() <= MAX_NAME && long.ends_with("txt"));
+        let mut huge = "x".repeat(1 << 20);
+        assert!(shorten(&mut huge, Count::Units));
+        assert!(huge.len() <= MAX_NAME);
+    }
 
     #[test]
     fn some_room_on_the_disk_stays_free() {
