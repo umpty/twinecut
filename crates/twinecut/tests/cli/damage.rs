@@ -280,3 +280,19 @@ fn what_is_whole_of_a_cut_rar_is_kept_and_no_cut_file_is_called_whole() {
         assert!(most > 0, "{name} keeps nothing");
     }
 }
+
+#[test]
+fn a_zip_with_an_empty_end_record_in_front_of_content_is_damaged() {
+    let desk = Desk::new();
+    let mut zip = Zip::new().file("a", &[7; 3000]).done();
+    let end = zip.len() - 22;
+    zip[end + 8..end + 20].fill(0);
+    desk.put("a.zip", &zip);
+    let answer = desk.unpack("a.zip");
+    assert_eq!(answer.code, 1, "{}", answer.err);
+    assert!(answer.err.contains("it is damaged"), "{}", answer.err);
+    assert_ne!(desk.run(&["test", "a.zip"]).code, 0);
+    let empty = [b"PK\x05\x06".as_slice(), &[0; 18]].concat();
+    desk.put("b.zip", &empty);
+    assert_eq!(desk.run(&["test", "b.zip"]).code, 0);
+}

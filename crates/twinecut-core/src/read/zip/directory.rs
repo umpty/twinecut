@@ -176,6 +176,11 @@ pub(super) fn read(input: &mut Input) -> Result<Directory> {
     if end.count > MAX_FILES {
         return Err(Fault::unsupported("it holds more than 5 million files").into());
     }
+    if end.count == 0 && end.at > 0 && input.at(0, 4)? == LOCAL {
+        return Err(
+            Fault::damaged("its list of files is empty, but there is more in front of it").into(),
+        );
+    }
     let told = place(input, end.start_disk, end.start)?;
     // The list ends where the end record starts. What is in front of the archive shifts everything.
     let real = end
