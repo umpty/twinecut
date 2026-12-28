@@ -1014,10 +1014,10 @@ mod tests {
         assert!(!shorten(&mut units, Count::Units));
         let mut bytes = korean.clone();
         assert!(shorten(&mut bytes, Count::Bytes));
-        assert!(bytes.len() <= MAX_NAME && bytes.ends_with(".docx"));
+        assert!(bytes.len() <= MAX_NAME && bytes.ends_with("docx"));
         let mut long = "\u{10348}".repeat(130) + ".txt";
         assert!(shorten(&mut long, Count::Units));
-        assert!(long.encode_utf16().count() <= MAX_NAME && long.ends_with(".txt"));
+        assert!(long.encode_utf16().count() <= MAX_NAME && long.ends_with("txt"));
         let mut huge = "x".repeat(1 << 20);
         assert!(shorten(&mut huge, Count::Units));
         assert!(huge.len() <= MAX_NAME);

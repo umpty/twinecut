@@ -220,26 +220,24 @@ struct Sparse {
 
 impl Extra {
     fn of<R: Read>(entry: &mut Entry<'_, R>, seen: Option<&Seen>) -> Result<Self> {
-        match seen {
-            Some(seen) => match &seen.pax {
+        if let Some(seen) = seen {
+            return match &seen.pax {
                 Some(block) => Self::from_records(pax::records(block)?),
                 None => Ok(Self::default()),
-            },
-            None => {
-                let Some(records) = entry.pax_extensions()? else {
-                    return Ok(Self::default());
-                };
-                let mut all = Vec::new();
-                for record in records {
-                    all.push(record?);
-                }
-                Self::from_records(
-                    all.iter()
-                        .map(|record| (record.key_bytes(), record.value_bytes()))
-                        .collect(),
-                )
-            }
+            };
         }
+        let Some(records) = entry.pax_extensions()? else {
+            return Ok(Self::default());
+        };
+        let mut all = Vec::new();
+        for record in records {
+            all.push(record?);
+        }
+        Self::from_records(
+            all.iter()
+                .map(|record| (record.key_bytes(), record.value_bytes()))
+                .collect(),
+        )
     }
 
     fn from_records(records: pax::Records<'_>) -> Result<Self> {

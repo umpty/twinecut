@@ -867,7 +867,7 @@ mod tests {
         }
         assert_eq!(desk.next(), State::Password { wrong: false });
         assert!(desk.jobs.stop_and_wait(Duration::from_secs(60)));
-        assert!(desk.jobs.all().is_empty());
+        assert_eq!(desk.jobs.all(), [] as [Job; 0]);
         assert!(desk.jobs.stop_and_wait(Duration::ZERO));
     }
 

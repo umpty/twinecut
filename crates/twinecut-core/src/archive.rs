@@ -159,6 +159,9 @@ pub struct Archive {
     stopper: Stopper,
 }
 
+/// The items of an archive, and the fault that ended the list early.
+type Found = (Option<(Told, Vec<Item>)>, Option<Fault>);
+
 /// What the reading process told about the archive as a whole.
 #[derive(Default)]
 struct Told {
@@ -305,7 +308,7 @@ impl Archive {
         password: &mut Option<String>,
         watch: &mut dyn Watch,
         cheap: bool,
-    ) -> Result<(Option<(Told, Vec<Item>)>, Option<Fault>), Error> {
+    ) -> Result<Found, Error> {
         loop {
             let mut items = Vec::new();
             let mut costly = false;

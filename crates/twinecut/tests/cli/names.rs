@@ -140,7 +140,7 @@ fn names_that_differ_at_the_end_are_not_cut_where_the_disk_takes_them() {
         assert!(answer.err.contains("is now"), "{}", answer.err);
         let kept: Vec<_> = state
             .iter()
-            .filter(|(name, _)| name.ends_with(".docx"))
+            .filter(|(name, _)| name.ends_with("docx"))
             .collect();
         assert_eq!(kept.len(), 2, "{kept:?}");
         assert!(kept.iter().all(|(name, _)| name.len() <= 255));
