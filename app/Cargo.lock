@@ -2704,12 +2704,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
 
 [[package]]
-name = "rar-reader"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6c7fe14c4af845152fdef04b4b16be2745c7539d946972cd6c72f7fae58982f7"
-
-[[package]]
 name = "raw-window-handle"
 version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4021,15 +4015,26 @@ dependencies = [
  "lzma-rust2",
  "pbkdf2",
  "ppmd-rust",
- "rar-reader",
  "rustix",
  "ruzstd",
  "sevenz-rust2",
  "sha1",
  "tar",
  "thiserror 2.0.21",
+ "twinecut-rar",
  "twinecut-system",
  "xattr",
+]
+
+[[package]]
+name = "twinecut-rar"
+version = "0.1.0"
+dependencies = [
+ "aes",
+ "cbc",
+ "hmac",
+ "sha1",
+ "sha2",
 ]
 
 [[package]]

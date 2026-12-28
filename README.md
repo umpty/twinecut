@@ -72,7 +72,7 @@ twinecut unpack --password-file secret.txt backup.7z.001
 |---|---|
 | zip | Also with a password, in parts (`.z01`, `.zip.001`), larger than 4 GB, and compressed with deflate64, bzip2, lzma, xz, zstd or ppmd |
 | 7z | Also with a password, with encrypted names and in parts. Not with bzip2 in it |
-| rar | RAR 3 to 5, also in parts. No passwords, no solid archives of RAR 3 and 4, nothing of RAR 2 and RAR 7 |
+| rar | RAR 3 to 5, also with a password, with encrypted names, solid, in parts and as a program that unpacks itself. **Not** what RAR 2 compressed, and not what RAR 7 compresses with its new method for large dictionaries |
 | tar | Plain, or in gz, bz2, xz, zst, lz, lz4, lzma or Z |
 | iso | ISO 9660 with the names of Joliet and Rock Ridge. Not UDF |
 | gz, bz2, xz, zst, lz, lz4, lzma, Z | A single compressed file |

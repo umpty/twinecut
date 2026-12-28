@@ -327,6 +327,10 @@ fn open(
     if zip::is_zip(&mut input)? {
         return zip::read(session, input);
     }
+    if input.starts_with(b"MZ")? || input.starts_with(b"\x7fELF")? {
+        // A program that unpacks itself. The archive in it is read, and the program is never run.
+        return rar::read(session, vec![input]);
+    }
     if iso::is_iso(&mut input)? {
         return iso::read(session, input);
     }

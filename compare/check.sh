@@ -9,7 +9,7 @@ export TWINECUT_PASSWORD=secret
 status=0
 
 # What twinecut says that it does not read. Everything else has to come out right.
-unreadable='rar5-password.rar rar5-names.rar rar4-password.rar rar4-solid.rar'
+unreadable=''
 
 state() {
   (cd "$1" && find . -mindepth 1 \( -type d -printf "%P %y ${2/\%s/}\n" -o -printf "%P %y $2 %l\n" \) | LC_ALL=C sort)
@@ -46,6 +46,7 @@ for archive in "$archives"/*; do
   case "$name" in
     holes*) want=$work/want-holes ;;
     long*) want=$work/want-long parts='%s' ;;
+    text-*) want=$work/want-text parts='%s' ;;
     lines*) want=$work/want-lines parts='%s' ;;
     twice* | stream*) want=$work/want-${name%%.*} parts='%s' ;;
     bcj2*) want=$work/want-bcj2 parts='%s' ;;

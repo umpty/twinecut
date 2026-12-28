@@ -75,12 +75,13 @@ cp -R tree want-disc && rm want-disc/link
 mkdir -p want-capitals && (cd want-disc && tar -c .) | tar -x -C want-capitals --transform 's/.*/\U&/'
 
 failed=0
+log=$PWD/rar.log
 pack() {
   local program=$1
   shift
-  if ! "$program" a -r -ol "$@" > rar.log 2>&1; then
+  if ! "$program" a -r -ol "$@" > "$log" 2>&1; then
     echo "$program $*"
-    cat rar.log
+    cat "$log"
     failed=1
   fi
 }
@@ -99,4 +100,12 @@ pack rar6 -ma4 -m5 -mct+ "$out/rar4-text.rar" tree
 pack rar6 -ma4 -s "$out/rar4-solid.rar" tree
 pack rar6 -ma4 -psecret "$out/rar4-password.rar" tree
 pack rar6 -ma4 -m0 -v16k -vn "$out/oldvolumes.rar" tree
+# Text that fills the memory of its model again and again.
+mkdir -p want-text/text
+awk 'BEGIN { for (i = 0; i < 400000; i++) { a = (a * 1103515245 + 12345) % 2147483648; printf "%s%s", substr("abcdefghijklmnopqrstuvwxyz", a % 23 + 1, a % 5 + 2), (i % 11 ? " " : ".\n") } }' > want-text/text/words.txt
+awk 'BEGIN { for (i = 0; i < 60000; i++) print "number", i * 7919 % 100003, "of", i }' > want-text/text/numbers.txt
+cd want-text
+pack rar6 -ma4 -s -m5 -mc16:1t+ "$out/text-full.rar" text
+pack rar6 -ma4 -s -m5 -mc63:2t+ "$out/text-long.rar" text
+cd ..
 exit "$failed"

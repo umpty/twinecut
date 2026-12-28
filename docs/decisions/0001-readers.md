@@ -12,7 +12,7 @@ Rust for all of it:
 |---|---|
 | zip, iso, bz2, Z | our own code, in `crates/twinecut-core/src/read` |
 | 7z | `sevenz-rust2` |
-| rar | `rar-reader`, a port of the two readers of libarchive |
+| rar | `crates/twinecut-rar`, a changed copy of `rar-reader`, which is a port of the two readers of libarchive |
 | tar | the crate `tar` |
 | Compressions | `flate2` with `zlib-rs`, `lzma-rust2`, `ruzstd`, `lz4_flex`, `ppmd-rust`, `deflate64` |
 
@@ -29,8 +29,10 @@ Rust for all of it:
 
 - The source of unrar forbids using it to make a program that packs RAR. That is not a free license, so nothing here depends on it, and nobody here has read it. This rules out the crate `unrar`, and 7-Zip.
 - The crate `rars` reads more than `rar-reader` does. The specification behind it says that it comes in part from taking apart the programs of RARLAB. Our handbook does not allow code from such a source.
-- `rar-reader` is a port of BSD code and lists where every file came from. What libarchive does not read, it does not read either. The [brief](../brief.md#what-it-does-not-read) says what that is.
+- `rar-reader` 0.1.0 is a port of BSD code and lists where every file came from. It reads what libarchive reads: no passwords, and no solid archives of RAR 4.
+- Those two are ours, in a copy that keeps the license and names every change in its `NOTICE`. A patch upstream would have to wait for others, and an archive with a password is one of the main reasons to need this program. How a password becomes the key of RAR 3 and 4 follows `rarfile`, which has the ISC license. RAR 5 follows the description of its container that RARLAB publishes. How a solid stream goes on, and how a checksum depends on the password, was confirmed with archives of known content that RAR 6.23 made.
+- The copy only reads. Making a RAR is what its owner does not allow.
 
 ## Price
 
-`ruzstd` takes about twice as long as the C library, old solid archives of RAR 4 are refused, and so is a 7z that is compressed with bzip2, for which `sevenz-rust2` only takes the original library.
+`ruzstd` takes about twice as long as the C library. A 7z that is compressed with bzip2 is refused, because `sevenz-rust2` only takes the original library for it.

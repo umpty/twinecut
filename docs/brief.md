@@ -61,7 +61,7 @@ In this order, each a slice that works by itself:
 
 It says so by name when it meets one of these:
 
-- RAR: files with a password, the compression of RAR 2 and older and that of RAR 7, and all but the first file of a solid archive of RAR 3 and 4.
+- RAR: the compression of RAR 2 and older, and that of RAR 7.
 - zip: shrink, reduce and implode of the years before 1993, and the encryption of PKWARE.
 - 7z: bzip2, which 7-Zip only uses when it is told to, and brotli, zstd and lz4, which it does not write.
 

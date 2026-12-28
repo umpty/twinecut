@@ -30,6 +30,8 @@ A release changes the version in `Cargo.toml` and in `app/Cargo.toml`.
 
 ## Deviations
 
+- `crates/twinecut-rar` is a changed copy of a crate of somebody else. It keeps its style and has lints of its own, and its `NOTICE` names every change. `.github/shipped.sh` belongs to this project, so that the license of the copy ships as well.
+
 - `app` is not in the workspace, because the command has to build without the libraries of a desktop. It has copies of `Makefile`, `clippy.toml`, `deny.toml` and `rust-toolchain.toml`.
 - `app/deny.toml` ignores one advisory about a crate that is never built. The reason stands next to it.
 

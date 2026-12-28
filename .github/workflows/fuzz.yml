@@ -37,7 +37,7 @@ jobs:
       - run: |
           mkdir -p "fuzz/corpus/$TARGET"
           case "$TARGET" in
-            archive | volumes) cp crates/twinecut/tests/archives/* "fuzz/corpus/$TARGET" ;;
+            archive | volumes) find crates/twinecut/tests/archives -type f -exec cp {} "fuzz/corpus/$TARGET" \; ;;
             *) ;;
           esac
           cargo +nightly fuzz run --target x86_64-unknown-linux-gnu "$TARGET" -- -max_total_time="$SECONDS_EACH" -rss_limit_mb=3000 -timeout=60 -max_len=131072

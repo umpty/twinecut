@@ -23,12 +23,12 @@ lz4_flex = "0.14.2"
 lzma-rust2 = { version = "0.26.1", default-features = false, features = ["std", "xz", "lzip", "optimization"] }
 pbkdf2 = "0.13.0"
 ppmd-rust = "1.6.0"
-rar-reader = "0.1.0"
 ruzstd = "0.9.1"
 sevenz-rust2 = { version = "0.28.0", default-features = false, features = ["aes256", "ppmd", "deflate"] }
 sha1 = "0.11.0"
 tar = "0.4"
 thiserror = "2.0.21"
+twinecut-rar.workspace = true
 twinecut-system.workspace = true
 
 [lints]

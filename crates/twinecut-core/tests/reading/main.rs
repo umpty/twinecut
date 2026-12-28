@@ -124,7 +124,7 @@ fn all(bytes: Vec<u8>, password: Option<&str>) -> Memory {
 }
 
 /// The archives that hold the whole tree, with the name of their format.
-const TREES: [(&str, &str); 29] = [
+const TREES: [(&str, &str); 33] = [
     ("deflate.zip", "zip"),
     ("bzip2.zip", "zip"),
     ("LZMA.zip", "zip"),
@@ -154,6 +154,10 @@ const TREES: [(&str, &str); 29] = [
     ("rar5.rar", "rar"),
     ("rar5-solid.rar", "rar"),
     ("rar5-links.rar", "rar"),
+    ("rar4-solid.rar", "rar"),
+    ("rar4-password.rar", "rar"),
+    ("rar5-password.rar", "rar"),
+    ("rar5-names.rar", "rar"),
 ];
 
 #[test]
@@ -299,21 +303,102 @@ fn a_rar_that_was_cut_anywhere_is_not_whole() {
     }
 }
 
+/// Sound, a picture, a program and text, which RAR packs in ways of their own, by RAR 6.23.
 #[test]
-fn a_rar_that_is_not_read_says_why() {
-    for (name, why) in [
-        ("rar4-solid.rar", "continues the compression"),
-        ("rar4-password.rar", "with a password"),
-        ("rar5-password.rar", "with a password"),
-        ("rar5-names.rar", "with a password"),
+fn every_kind_of_rar_gives_the_same_files() {
+    let expected = all(archive("rar/want.tar.gz"), None);
+    let expected = expected.files();
+    assert_eq!(expected.len(), 8);
+    let long = "long password ".repeat(5);
+    for (name, password) in [
+        ("solid4", "secret"),
+        ("solid5", "secret"),
+        ("hash5", "secret"),
+        ("letters4", "geheim é你"),
+        ("letters5", "geheim é你"),
+        ("long4", long.as_str()),
+        ("text4", ""),
+        ("textonly4", ""),
+        ("sound4", ""),
+        ("volumes4", "secret"),
+        ("volumes5", "secret"),
     ] {
-        let found = all(archive(name), Some("secret"));
-        assert!(!found.whole(), "{name}");
-        let faults = found.items.iter().filter_map(|item| item.2.as_ref());
-        let end = found.end.as_ref().and_then(|end| end.as_ref().err());
-        let is_why =
-            |fault: &Fault| matches!(fault, Fault::Unsupported(text) if text.contains(why));
-        assert!(faults.chain(end).all(is_why), "{name}");
+        let parts: Vec<_> = if name.starts_with("volumes") {
+            (1..=4)
+                .map(|part| archive(&format!("rar/{name}.part{part}.rar")))
+                .collect()
+        } else {
+            vec![archive(&format!("rar/{name}.rar"))]
+        };
+        let open = |password| run(parts.clone(), Joint::Volumes, Task::All, password);
+        let found = open(Some(password).filter(|password| !password.is_empty()));
+        assert!(found.whole(), "{name}: {:?}", found.end);
+        assert!(found.files() == expected, "{name}");
+        if password.is_empty() {
+            continue;
+        }
+        for (password, fault) in [
+            (None, Fault::PasswordNeeded),
+            (Some("Secret"), Fault::PasswordWrong),
+        ] {
+            let found = open(password);
+            assert_eq!(found.end, Some(Err(fault)), "{name}");
+            assert_eq!(found.items.len(), 0, "{name}");
+        }
+    }
+}
+
+#[test]
+fn parts_of_a_rar_in_the_wrong_order_are_never_whole() {
+    for name in ["volumes4", "volumes5"] {
+        let part = |number: usize| archive(&format!("rar/{name}.part{number}.rar"));
+        for order in [
+            &[1, 3, 4][..],
+            &[2, 1, 3, 4],
+            &[1, 2, 2, 3, 4],
+            &[1, 1],
+            &[4],
+            &[1, 2, 3],
+        ] {
+            let parts: Vec<_> = order.iter().map(|number| part(*number)).collect();
+            let found = run(parts, Joint::Volumes, Task::All, Some("secret"));
+            assert!(!found.whole(), "{name} {order:?}");
+        }
+    }
+}
+
+#[test]
+fn names_that_are_not_hidden_are_told_without_the_password() {
+    for (name, count) in [
+        ("rar4-password.rar", 11),
+        ("rar5-password.rar", 11),
+        ("rar/letters5.rar", 11),
+        ("rar/hash5.rar", 0),
+        ("rar/solid4.rar", 0),
+    ] {
+        let found = run(vec![archive(name)], Joint::Cut, Task::List, None);
+        assert_eq!(found.items.len(), count, "{name}");
+        if count == 0 {
+            assert_eq!(found.end, Some(Err(Fault::PasswordNeeded)), "{name}");
+        } else {
+            assert!(found.whole(), "{name}: {:?}", found.end);
+            let locked = found.items.iter().filter(|(item, ..)| item.encrypted);
+            assert!(locked.count() >= 7, "{name}");
+        }
+    }
+}
+
+/// A checksum that depends on the password has to be checked too.
+#[test]
+fn a_changed_byte_behind_a_password_is_noticed() {
+    for name in ["rar4-password.rar", "rar5-password.rar", "rar/hash5.rar"] {
+        let whole = archive(name);
+        // At the end is a copy of the names for RAR itself, which nothing here reads.
+        for at in (whole.len() / 3..whole.len() * 9 / 10).step_by(97) {
+            let mut bytes = whole.clone();
+            bytes[at] ^= 1;
+            assert!(!all(bytes, Some("secret")).whole(), "{name} at {at}");
+        }
     }
 }
 
@@ -474,7 +559,15 @@ fn bytes_around_a_zip_are_no_problem_and_are_told() {
 
 #[test]
 fn a_password_is_asked_for_and_checked_before_anything_is_told() {
-    for name in ["old-password.zip", "aes256.zip", "password.7z", "names.7z"] {
+    for name in [
+        "old-password.zip",
+        "aes256.zip",
+        "password.7z",
+        "names.7z",
+        "rar4-password.rar",
+        "rar5-password.rar",
+        "rar5-names.rar",
+    ] {
         let without = all(archive(name), None);
         assert_eq!(without.end, Some(Err(Fault::PasswordNeeded)), "{name}");
         assert_eq!(without.items.len(), 0);
@@ -494,11 +587,12 @@ fn a_password_is_asked_for_and_checked_before_anything_is_told() {
 /// that is not the same as before.
 #[test]
 fn no_change_makes_it_fall_over() {
-    let names =
-        TREES
-            .iter()
-            .map(|(name, _)| *name)
-            .chain(["joliet.iso", "twice.gz", "holes-pax.tar"]);
+    let names = TREES
+        .iter()
+        .map(|(name, _)| *name)
+        // Making the key again every time would take minutes. The fuzzing does that.
+        .filter(|name| !name.contains("rar4-password") && !name.contains("rar5-names"))
+        .chain(["joliet.iso", "twice.gz", "holes-pax.tar"]);
     let mut random = 0x2545_F491_4F6C_DD1D_u64;
     let mut next = |below: usize| {
         random ^= random << 13;
