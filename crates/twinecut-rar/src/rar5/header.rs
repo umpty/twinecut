@@ -412,8 +412,7 @@ fn read_keys(
     secrets: &Secrets,
 ) -> Result<(Keys5, [u8; BLOCK])> {
     let rounds = c.bytes(1)?[0];
-    let mut salt = [0u8; 16];
-    salt.copy_from_slice(c.bytes(16)?);
+    let salt = *c.bytes(16)?.first_chunk().ok_or(Error::Truncated)?;
     let mut iv = [0u8; BLOCK];
     if is_file {
         iv.copy_from_slice(c.bytes(BLOCK as u64)?);

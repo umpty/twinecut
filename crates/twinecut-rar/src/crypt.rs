@@ -280,17 +280,21 @@ pub(crate) fn seal_hash(key: &[u8; 32], hash: &[u8; 32]) -> [u8; 32] {
 mod tests {
     use super::*;
 
+    fn any<const N: usize>(seed: u8) -> [u8; N] {
+        std::array::from_fn(|_| seed)
+    }
+
     #[test]
     fn an_archive_cannot_ask_for_keys_forever() {
         let secrets = Secrets::new(Some("x".into()));
-        let wants = |salt| secrets.keys_5(16, [salt; 16], None).map(drop);
+        let wants = |salt| secrets.keys_5(16, any(salt), None).map(drop);
         assert!(wants(0).is_ok() && wants(0).is_ok());
         secrets.rounds.set(ALL_ROUNDS);
         assert!(wants(0).is_ok());
         assert!(matches!(wants(1), Err(Error::Corrupt(_))));
-        assert!(secrets.cipher_4([1; SALT_4]).is_err());
+        assert!(secrets.cipher_4(any(1)).is_err());
         assert!(matches!(
-            secrets.keys_5(25, [0; 16], None),
+            secrets.keys_5(25, any(0), None),
             Err(Error::Corrupt(_))
         ));
     }
@@ -300,7 +304,7 @@ mod tests {
         let secrets = Secrets::new(None);
         assert!(!secrets.has_password());
         assert!(matches!(
-            secrets.cipher_4([0; SALT_4]),
+            secrets.cipher_4(any(0)),
             Err(Error::PasswordNeeded)
         ));
     }

@@ -281,12 +281,13 @@ fn open_header<R: Read + Seek>(
     secrets: &Secrets,
 ) -> Result<(Vec<u8>, u64)> {
     let start = pos + SALT_4 as u64;
-    let mut salt = [0u8; SALT_4];
-    let mut plain = vec![0u8; BLOCK];
+    let mut head = vec![0u8; SALT_4 + BLOCK];
     src.seek(SeekFrom::Start(pos))?;
-    if read_full(src, &mut salt)? < SALT_4 || read_full(src, &mut plain)? < BLOCK {
+    if read_full(src, &mut head)? < head.len() {
         return Err(Error::Truncated);
     }
+    let mut plain = head.split_off(SALT_4);
+    let salt = *head.first_chunk().ok_or(Error::Truncated)?;
     let mut stream = secrets.cipher_4(salt)?.stream();
     stream.decrypt(&mut plain);
     let size = usize::from(le16(&plain[5..]));
@@ -401,8 +402,7 @@ fn read_file_header<R: Read + Seek>(
             return Err(Error::Corrupt("invalid header size"));
         }
         if file_flags & FHD_PASSWORD != 0 && secrets.has_password() {
-            let mut salt = [0u8; SALT_4];
-            salt.copy_from_slice(&rest[..SALT_4]);
+            let salt = *rest.first_chunk().ok_or(Error::Truncated)?;
             segment.cipher = Some(secrets.cipher_4(salt)?);
         }
         rest = &rest[8..];

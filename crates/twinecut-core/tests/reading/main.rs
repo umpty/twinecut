@@ -342,8 +342,8 @@ fn every_kind_of_rar_gives_the_same_files() {
             (Some("Secret"), Fault::PasswordWrong),
         ] {
             let found = open(password);
-            assert_eq!(found.end, Some(Err(fault)), "{name} {password:?}");
-            assert_eq!(found.items.len(), 0, "{name} {password:?}");
+            assert_eq!(found.end, Some(Err(fault)), "{name}");
+            assert_eq!(found.items.len(), 0, "{name}");
         }
     }
 }
