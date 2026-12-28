@@ -29,6 +29,10 @@ pub struct Limits {
     /// How many bytes after the start of an executable stub to search for the archive.
     /// Default: 4 MiB.
     pub sfx_search: u32,
+    /// List what can be read of an archive that ends in the middle, and let the entries that are
+    /// cut fail when they are extracted. [`Archive::is_cut`](crate::Archive::is_cut) tells that it
+    /// happened. Default: false, which refuses such an archive.
+    pub partial: bool,
 }
 
 impl Default for Limits {
@@ -42,6 +46,7 @@ impl Default for Limits {
             max_entries: 200_000,
             max_volumes: 1000,
             sfx_search: 4 << 20,
+            partial: false,
         }
     }
 }

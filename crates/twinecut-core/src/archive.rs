@@ -292,6 +292,20 @@ impl Archive {
         watch: &mut dyn Watch,
         cheap: bool,
     ) -> Result<Option<(Told, Vec<Item>)>, Error> {
+        match self.items_cut(password, watch, cheap)? {
+            (found, None) => Ok(found),
+            (_, Some(fault)) => Err(Error::Fault(fault)),
+        }
+    }
+
+    /// Like `items`, but an archive that is damaged after some of its items gives those items and
+    /// the fault.
+    fn items_cut(
+        &mut self,
+        password: &mut Option<String>,
+        watch: &mut dyn Watch,
+        cheap: bool,
+    ) -> Result<(Option<(Told, Vec<Item>)>, Option<Fault>), Error> {
         loop {
             let mut items = Vec::new();
             let mut costly = false;
@@ -309,9 +323,12 @@ impl Archive {
                     let wrong = fault == Fault::PasswordWrong;
                     *password = Some(watch.password(wrong).ok_or(Error::Fault(fault))?);
                 }
+                Err(Error::Fault(fault @ Fault::Damaged(_))) if !items.is_empty() => {
+                    return Ok((Some((Told::default(), items)), Some(fault)));
+                }
                 Err(error) => return Err(error),
-                Ok(_) if costly => return Ok(None),
-                Ok(told) => return Ok(Some((told, items))),
+                Ok(_) if costly => return Ok((None, None)),
+                Ok(told) => return Ok((Some((told, items)), None)),
             }
         }
     }
@@ -387,7 +404,12 @@ impl Archive {
         let mut settings = settings.clone();
         // A tar only has to be read twice when a part of it is wanted.
         let cheap = settings.only.is_empty();
-        let mut listed = self.items(&mut settings.password, watch, cheap)?;
+        let (mut listed, cut) = self.items_cut(&mut settings.password, watch, cheap)?;
+        if let Some(fault) = cut
+            && !settings.keep_damaged
+        {
+            return Err(Error::Damaged(vec![Damaged { name: None, fault }]));
+        }
         let mut second_look = false;
         loop {
             let plan = self.plan(listed.as_ref().map(|(_, items)| items), &settings, watch)?;
@@ -406,7 +428,7 @@ impl Archive {
                     // The first strange name in a stream: read it all to know them all.
                     drop(work);
                     second_look = true;
-                    listed = self.items(&mut settings.password, watch, false)?;
+                    listed = self.items_cut(&mut settings.password, watch, false)?.0;
                 }
                 other => {
                     let stem = &self.parts.stem;

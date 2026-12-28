@@ -51,6 +51,7 @@ pub(crate) fn read(session: &Session, volumes: Vec<Input>) -> Result<()> {
     limits.max_memory = session.memory;
     limits.max_entries = MAX_ENTRIES;
     limits.max_volumes = MAX_VOLUMES;
+    limits.partial = true;
     // How much may be written is decided by the side that writes.
     limits.max_entry_size = u64::MAX;
     limits.max_total_size = u64::MAX;
@@ -84,6 +85,9 @@ pub(crate) fn read(session: &Session, volumes: Vec<Input>) -> Result<()> {
         })?;
     }
     // The library does not miss it, so that an archive that was cut between two files would look whole.
+    if archive.is_cut() {
+        return Err(Fault::damaged("it ends early").into());
+    }
     if !archive.is_complete() {
         return Err(Fault::damaged("its end is missing").into());
     }

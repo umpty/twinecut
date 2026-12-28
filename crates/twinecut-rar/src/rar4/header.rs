@@ -30,7 +30,7 @@
 
 use std::io::{Read, Seek, SeekFrom};
 
-use crate::archive::{Part, VolumeScan};
+use crate::archive::{settle, Part, VolumeScan};
 use crate::crc32;
 use crate::crypt::{Secrets, BLOCK, SALT_4};
 use crate::entry::{Checksum, DataInfo, Entry, EntryKind, HostOs, Method, NameEncoding, Segment};
@@ -115,10 +115,31 @@ pub(crate) fn scan_volume<R: Read + Seek>(
     entries_so_far: u32,
     secrets: &Secrets,
 ) -> Result<VolumeScan> {
+    let mut scan = VolumeScan::default();
+    let result = scan_into(
+        src,
+        start,
+        volume,
+        limits,
+        entries_so_far,
+        secrets,
+        &mut scan,
+    );
+    settle(limits, scan, result)
+}
+
+fn scan_into<R: Read + Seek>(
+    src: &mut R,
+    start: u64,
+    volume: u32,
+    limits: &Limits,
+    entries_so_far: u32,
+    secrets: &Secrets,
+    scan: &mut VolumeScan,
+) -> Result<()> {
     let mut is_locked = false;
     let mut was_opened = false;
     let len = src.seek(SeekFrom::End(0))?;
-    let mut scan = VolumeScan::default();
     let mut pos = start;
     let mut count = entries_so_far;
     loop {
@@ -194,15 +215,15 @@ pub(crate) fn scan_volume<R: Read + Seek>(
                     .checked_add(header_size)
                     .and_then(|p| p.checked_add(packed))
                     .ok_or(Error::Corrupt("invalid RAR file: overlarge header"))?;
-                if pos > len {
-                    return Err(Error::Truncated);
-                }
                 if head_type == FILE_HEAD {
                     count += 1;
                     if count > limits.max_entries {
                         return Err(Error::Limit(LimitKind::Entries));
                     }
                     scan.parts.push(part);
+                }
+                if pos > len {
+                    return Err(Error::Truncated);
                 }
             }
             COMM_HEAD | AV_HEAD | SUB_HEAD | PROTECT_HEAD | SIGN_HEAD | ENDARC_HEAD => {
@@ -269,7 +290,7 @@ pub(crate) fn scan_volume<R: Read + Seek>(
             _ => return Err(Error::Corrupt("bad RAR file: unknown header type")),
         }
     }
-    Ok(scan)
+    Ok(())
 }
 
 /// Decrypts the header at `pos`: a salt, and then whole blocks. Returns it without what fills its

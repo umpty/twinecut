@@ -789,6 +789,26 @@ mod tests {
     }
 
     #[test]
+    fn a_cut_rar_offers_to_keep_what_is_whole() {
+        let desk = Desk::new();
+        let file = desk.real("rar4.rar");
+        let whole = fs::read(&file).unwrap();
+        fs::write(&file, &whole[..whole.len() * 85 / 100]).unwrap();
+        let id = desk.start(file);
+        let state = desk.next();
+        assert!(
+            matches!(&state, State::Damaged { problems } if !problems.is_empty()),
+            "{state:?}"
+        );
+        desk.jobs.answer(id, Answer::Keep, &Choices::default());
+        let State::Done { name, files, .. } = desk.next() else {
+            panic!("it was asked to keep it");
+        };
+        assert_eq!(name, "rar4 (damaged)");
+        assert_ne!(files, 0);
+    }
+
+    #[test]
     fn a_file_that_is_no_archive_fails_with_a_reason() {
         let desk = Desk::new();
         let file = desk.folder.path().join("a.zip");
