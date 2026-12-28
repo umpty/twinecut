@@ -45,6 +45,16 @@ must() {
   screencapture -x "$out/failed-$SECONDS.png"
   status=1
 }
+# A drag that Finder did not notice says nothing about the application.
+drop() {
+  local path=$1
+  shift
+  for _ in 1 2 3; do
+    "$desk/driver" drag "$path"
+    if "$@"; then return; fi
+    echo "dragging $path again"
+  done
+}
 quit() {
   osascript -e 'tell application id "io.github.umpty.twinecut" to quit' > /dev/null 2>&1
   sleep 1
@@ -82,14 +92,14 @@ quit
 echo "an archive dropped on the window"
 start
 cp "$archives/deflate.zip" "$desk/drop/box.zip"
-do_it drag "$desk/drop/box.zip"
+drop "$desk/drop/box.zip" test -f "$desk/drop/box/tree/docs/a.txt"
 # The folder around it is what the settings ask for.
 must test -f "$desk/drop/box/tree/docs/a.txt"
 screencapture -x "$out/dropped.png"
 
 echo "a folder dropped on the window, packed with a password and a name of its own"
 echo secret-thing > "$desk/notes/deep/letter.txt"
-do_it drag "$desk/notes"
+drop "$desk/notes" "$desk/driver" see "Add files"
 "$desk/driver" front
 do_it fill Name letters
 do_it select Kind .7z

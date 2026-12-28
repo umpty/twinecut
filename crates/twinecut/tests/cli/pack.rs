@@ -50,7 +50,7 @@ fn with_password(desk: &Desk, arguments: &[&str]) -> Answer {
 fn comes_back(desk: &Desk, archive: &str) {
     fs::create_dir(desk.path("back")).expect("the desk works");
     let unpacked = with_password(desk, &["unpack", "--to", "back", archive]);
-    assert_eq!(unpacked.code, 0, "{}", unpacked.err);
+    assert_eq!(unpacked.code, 0);
     let state = desk.state();
     let part = |start: &str| -> Vec<(String, String)> {
         let own = |(name, content): (&String, &String)| {
@@ -87,7 +87,7 @@ fn what_is_packed_comes_back() {
         let size = fs::metadata(desk.path(name)).expect("the desk works").len();
         assert!((200_000..205_000).contains(&size), "{name} {size}");
         let packed = with_password(&desk, &["pack", "-o", "locked", "--format", format, "tree"]);
-        assert_eq!(packed.code, 0, "{}", packed.err);
+        assert_eq!(packed.code, 0);
         let without = desk.run(&["test", "locked"]);
         assert_eq!(without.code, 3);
         assert!(without.err.contains("it has a password"), "{}", without.err);
