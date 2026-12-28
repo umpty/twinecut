@@ -823,3 +823,95 @@ fn changed_pax_headers_never_break_the_reading() {
         }
     }
 }
+
+/// A header with the mark of ustar (1), of GNU (2) or with none (0).
+fn header(kind: u8, name: &[u8], link: &[u8], data: &[u8], mark: u8) -> Vec<u8> {
+    let mut head = [0; 512];
+    head[..name.len()].copy_from_slice(name);
+    head[100..107].copy_from_slice(b"0000644");
+    head[124..135].copy_from_slice(format!("{:011o}", data.len()).as_bytes());
+    head[148..156].copy_from_slice(b"        ");
+    head[156] = kind;
+    head[157..157 + link.len()].copy_from_slice(link);
+    match mark {
+        1 => head[257..265].copy_from_slice(b"ustar\x0000"),
+        2 => head[257..265].copy_from_slice(b"ustar  \0"),
+        _ => {}
+    }
+    let sum: u32 = head.iter().map(|byte| u32::from(*byte)).sum();
+    head[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+    let mut bytes = head.to_vec();
+    bytes.extend_from_slice(data);
+    bytes.resize(bytes.len().next_multiple_of(512), 0);
+    bytes
+}
+
+#[test]
+fn a_block_without_the_mark_of_tar_is_an_item_and_not_an_extension() {
+    let mut bytes = header(b'x', b"a", b"", &record("path", b"p0"), 1);
+    bytes.extend(header(b'x', b"b", b"", &record("path", b"v"), 0));
+    bytes.extend(header(b'0', b"p0", b"", b"four", 1));
+    bytes.extend([0; 1024]);
+    let listed = run(vec![bytes.clone()], Joint::Cut, Task::List, None);
+    let unpacked = run(vec![bytes], Joint::Cut, Task::All, None);
+    let names = |found: &Memory| -> Vec<Vec<u8>> {
+        found
+            .items
+            .iter()
+            .map(|(item, ..)| item.name.bytes.clone())
+            .collect()
+    };
+    assert_eq!(names(&listed), names(&unpacked));
+    assert_eq!(listed.end, unpacked.end);
+}
+
+struct Dice(u64);
+
+impl Dice {
+    fn below(&mut self, most: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        usize::try_from(self.0 % most as u64).expect("it is small")
+    }
+}
+
+#[test]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "mixes of hostile headers run in containers and on workers"
+)]
+fn what_is_listed_is_what_is_unpacked_for_random_mixes_of_headers() {
+    let mut dice = Dice(0x9e37_79b9_7f4a_7c15);
+    let names: [&[u8]; 4] = [b"p0", b"v", b"f3", b"deep/er"];
+    for round in 0..4000 {
+        let mut bytes = Vec::new();
+        for _ in 0..=dice.below(5) {
+            let mark = u8::try_from(dice.below(3)).expect("it is small");
+            let name = names[dice.below(4)];
+            let other = names[dice.below(4)];
+            match dice.below(8) {
+                0 => bytes.extend(header(b'x', b"x", b"", &record("path", other), mark)),
+                1 => bytes.extend(header(b'x', b"x", b"", &record("linkpath", other), mark)),
+                2 => bytes.extend(header(b'L', b"l", b"", other, mark)),
+                3 => bytes.extend(header(b'K', b"k", b"", other, mark)),
+                4 => bytes.extend(header(b'g', b"g", b"", &record("path", other), mark)),
+                5 => bytes.extend(header(b'2', name, other, b"", mark)),
+                6 => bytes.extend(header(b'5', b"dir/", b"", b"", mark)),
+                _ => bytes.extend(header(b'0', name, b"", b"data", mark)),
+            }
+        }
+        bytes.extend([0; 1024]);
+        let listed = run(vec![bytes.clone()], Joint::Cut, Task::List, None);
+        let unpacked = run(vec![bytes], Joint::Cut, Task::All, None);
+        let seen = |found: &Memory| -> Vec<_> {
+            found
+                .items
+                .iter()
+                .map(|(item, ..)| (item.name.bytes.clone(), item.size, item.kind.clone()))
+                .collect()
+        };
+        assert_eq!(seen(&listed), seen(&unpacked), "round {round}");
+        assert_eq!(listed.end, unpacked.end, "round {round}");
+    }
+}

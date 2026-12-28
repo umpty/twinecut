@@ -26,7 +26,8 @@ function says(state: State): string {
       if (!state.there) {
         return 'Empty';
       }
-      const rest = state.problems.length > 0 ? ', not everything' : '';
+      const left = state.problems.some((line) => !line.why.startsWith('is now '));
+      const rest = left ? ', not everything' : '';
       return `${files(state.files)} in ${state.name}${rest}`;
     }
     case 'damaged':
