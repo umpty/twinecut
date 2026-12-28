@@ -20,7 +20,7 @@ getrandom = "0.4.4"
 hmac = "0.13.0"
 jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
 lz4_flex = "0.14.2"
-lzma-rust2 = { version = "0.26.1", default-features = false, features = ["std", "xz", "lzip", "optimization"] }
+lzma-rust2 = { version = "0.27.0", default-features = false, features = ["std", "xz", "lzip", "optimization"] }
 pbkdf2 = "0.13.0"
 ppmd-rust = "1.6.0"
 ruzstd = "0.9.1"
