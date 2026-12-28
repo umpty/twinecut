@@ -798,3 +798,28 @@ fn a_huge_pax_header_is_refused_without_reading_it() {
     assert!(!found.whole());
     assert!(found.files().is_empty());
 }
+
+#[test]
+fn changed_pax_headers_never_break_the_reading() {
+    let mut block = record("size", b"5");
+    block.extend(record("SCHILY.xattr.user.x", b"a\nb"));
+    block.extend(record("path", b"tree/real.txt"));
+    let mut bytes = Tar::new()
+        .entry(b'x', b"PaxHeader", b"", &block)
+        .entry(b'0', b"plain.txt", b"", b"")
+        .file("next.txt", b"more")
+        .done();
+    let at = 512 + block.len().next_multiple_of(512) + 512;
+    let mut data = b"hello".to_vec();
+    data.resize(512, 0);
+    bytes.splice(at..at, data);
+    let found = all(bytes.clone(), None);
+    assert!(found.whole(), "{:?}", found.end);
+    for at in 0..2048 {
+        for change in [0x01, 0x80, 0xff] {
+            let mut changed = bytes.clone();
+            changed[at] ^= change;
+            drop(all(changed, None));
+        }
+    }
+}
