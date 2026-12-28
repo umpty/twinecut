@@ -9,6 +9,7 @@ mod bzip2;
 mod filter;
 mod input;
 mod iso;
+mod pax;
 mod rar;
 mod seven;
 mod tar;

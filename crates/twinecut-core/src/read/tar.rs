@@ -1,12 +1,14 @@
 //! Tar archives, plain or inside a compression.
 
-use std::cell::Cell;
+use std::borrow::Cow;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io::{self, Read, Seek};
 use std::rc::Rc;
 
 use ::tar::{Archive, Entries, Entry, EntryType};
 
+use super::pax::{self, Seen, Tap, Tapped};
 use super::{Input, Result, Session, apple, filter};
 use crate::model::{Fault, Item, Kind, Moment, RawName};
 use crate::wire::special;
@@ -44,37 +46,19 @@ pub(crate) fn is_tar(head: &[u8]) -> bool {
     head[0] != 0 && (sum(i64::from) == told || sum(|byte| i64::from(byte.cast_signed())) == told)
 }
 
-/// Notices when the stream itself ended, instead of the mark for the end of the archive.
-struct Watched<R> {
-    inner: R,
-    ended: Rc<Cell<bool>>,
-}
-
-impl<R: Read> Read for Watched<R> {
-    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
-        let read = self.inner.read(out)?;
-        if read == 0 && !out.is_empty() {
-            self.ended.set(true);
-        }
-        Ok(read)
-    }
-}
-
-impl<R: Seek> Seek for Watched<R> {
-    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
-        self.inner.seek(to)
-    }
-}
-
-pub(crate) fn read_plain(session: &Session, input: Input) -> Result<()> {
+pub(crate) fn read_plain(session: &Session, mut input: Input) -> Result<()> {
     session.about("tar", false)?;
     let ended = Rc::new(Cell::new(false));
-    let mut archive = Archive::new(Watched {
+    let tap = Rc::new(RefCell::new(Tap::new(0)));
+    let base = input.stream_position()?;
+    let mut archive = Archive::new(Tapped {
         inner: input,
+        tap: Rc::clone(&tap),
         ended: Rc::clone(&ended),
+        base,
     });
     let entries = archive.entries_with_seek()?;
-    each(session, entries)?;
+    each(session, entries, &tap)?;
     if ended.get() {
         return Err(Fault::damaged("it ends early").into());
     }
@@ -84,11 +68,14 @@ pub(crate) fn read_plain(session: &Session, input: Input) -> Result<()> {
 pub(crate) fn read_wrapped(session: &Session, input: Box<dyn Read>, format: &str) -> Result<()> {
     session.about(format, false)?;
     let ended = Rc::new(Cell::new(false));
-    let mut archive = Archive::new(Watched {
+    let tap = Rc::new(RefCell::new(Tap::new(0)));
+    let mut archive = Archive::new(Tapped {
         inner: input,
+        tap: Rc::clone(&tap),
         ended: Rc::clone(&ended),
+        base: 0,
     });
-    each(session, archive.entries()?)?;
+    each(session, archive.entries()?, &tap)?;
     // The compression around it is complete, so nothing was cut off, but somebody left out the end.
     if ended.get() {
         session.note("the archive has no mark for its end")?;
@@ -96,21 +83,33 @@ pub(crate) fn read_wrapped(session: &Session, input: Box<dyn Read>, format: &str
     filter::drain(session, archive.into_inner())
 }
 
-fn each<R: Read>(session: &Session, entries: Entries<'_, R>) -> Result<()> {
+fn each<R: Read>(session: &Session, entries: Entries<'_, R>, tap: &RefCell<Tap>) -> Result<()> {
     let mut index = 0;
     for entry in entries {
         let mut entry = entry?;
+        let seen = tap.borrow_mut().seen.take();
         if entry.header().entry_type() == EntryType::XGlobalHeader {
             continue;
         }
-        one(session, index, &mut entry)?;
+        one(session, index, &mut entry, seen)?;
         index += 1;
     }
     Ok(())
 }
 
-fn one<R: Read>(session: &Session, index: u64, entry: &mut Entry<'_, R>) -> Result<()> {
-    let extra = Extra::of(entry)?;
+fn one<R: Read>(
+    session: &Session,
+    index: u64,
+    entry: &mut Entry<'_, R>,
+    seen: Option<Seen>,
+) -> Result<()> {
+    let seen = seen.filter(|seen| !seen.own_size);
+    if let Some(seen) = &seen
+        && (seen.header_at != entry.raw_header_position() || seen.size != entry.size())
+    {
+        return Err(Fault::damaged("a header is described in two ways").into());
+    }
+    let extra = Extra::of(entry, seen.as_ref())?;
     let long = extra.has_path;
     let raw = |bytes: &[u8]| {
         if long {
@@ -119,11 +118,27 @@ fn one<R: Read>(session: &Session, index: u64, entry: &mut Entry<'_, R>) -> Resu
             RawName::unknown(bytes)
         }
     };
+    let (path, link) = match seen {
+        Some(seen) => (
+            seen.long_name
+                .map(cut_nul)
+                .or_else(|| extra.path.clone())
+                .unwrap_or_else(|| entry.header().path_bytes().into_owned()),
+            seen.long_link
+                .map(cut_nul)
+                .or_else(|| extra.linkpath.clone())
+                .or_else(|| entry.header().link_name_bytes().map(Cow::into_owned)),
+        ),
+        None => (
+            entry.path_bytes().into_owned(),
+            entry.link_name_bytes().map(Cow::into_owned),
+        ),
+    };
     let name = match &extra.sparse_name {
         Some(name) => RawName::meant_as_unicode(name.clone()),
-        None => raw(&entry.path_bytes()),
+        None => raw(&path),
     };
-    let target = entry.link_name_bytes().map(|bytes| raw(&bytes));
+    let target = link.map(|bytes| raw(&bytes));
     let header = entry.header();
     let old_folder = name.bytes.ends_with(b"/");
     let kind = match header.entry_type() {
@@ -188,6 +203,8 @@ fn moment(seconds: u64) -> Option<Moment> {
 #[derive(Default)]
 struct Extra {
     has_path: bool,
+    path: Option<Vec<u8>>,
+    linkpath: Option<Vec<u8>>,
     modified: Option<Moment>,
     attributes: Vec<(String, Vec<u8>)>,
     sparse_name: Option<Vec<u8>>,
@@ -202,18 +219,45 @@ struct Sparse {
 }
 
 impl Extra {
-    fn of<R: Read>(entry: &mut Entry<'_, R>) -> Result<Self> {
+    fn of<R: Read>(entry: &mut Entry<'_, R>, seen: Option<&Seen>) -> Result<Self> {
+        match seen {
+            Some(seen) => match &seen.pax {
+                Some(block) => Self::from_records(pax::records(block)?),
+                None => Ok(Self::default()),
+            },
+            None => {
+                let Some(records) = entry.pax_extensions()? else {
+                    return Ok(Self::default());
+                };
+                let mut all = Vec::new();
+                for record in records {
+                    all.push(record?);
+                }
+                Self::from_records(
+                    all.iter()
+                        .map(|record| (record.key_bytes(), record.value_bytes()))
+                        .collect(),
+                )
+            }
+        }
+    }
+
+    fn from_records(records: pax::Records<'_>) -> Result<Self> {
         let mut extra = Self::default();
         let mut sparse: HashMap<String, String> = HashMap::new();
-        let Some(records) = entry.pax_extensions()? else {
-            return Ok(extra);
-        };
-        for record in records {
-            let record = record?;
-            let value = record.value_bytes();
-            let Ok(key) = record.key() else { continue };
+        for (key, value) in records {
+            let Ok(key) = str::from_utf8(key) else {
+                continue;
+            };
             match key {
-                "path" | "linkpath" => extra.has_path = true,
+                "path" => {
+                    extra.has_path = true;
+                    extra.path = Some(value.to_vec());
+                }
+                "linkpath" => {
+                    extra.has_path = true;
+                    extra.linkpath = Some(value.to_vec());
+                }
                 "mtime" => extra.modified = precise(value),
                 "GNU.sparse.name" => extra.sparse_name = Some(value.to_vec()),
                 _ => {
@@ -235,6 +279,13 @@ impl Extra {
         extra.sparse = Sparse::of(&sparse)?;
         Ok(extra)
     }
+}
+
+fn cut_nul(mut bytes: Vec<u8>) -> Vec<u8> {
+    if bytes.last() == Some(&0) {
+        bytes.pop();
+    }
+    bytes
 }
 
 fn precise(value: &[u8]) -> Option<Moment> {

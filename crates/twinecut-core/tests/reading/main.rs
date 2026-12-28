@@ -651,3 +651,150 @@ fn folders_of_a_disc_that_contain_each_other_are_noticed() {
     let expected = Fault::damaged("its folders contain each other");
     assert_eq!(found.end, Some(Err(expected)));
 }
+
+fn record(key: &str, value: &[u8]) -> Vec<u8> {
+    let rest = 1 + key.len() + 1 + value.len() + 1;
+    let mut length = rest + 1;
+    while length.to_string().len() + rest != length {
+        length = length.to_string().len() + rest;
+    }
+    let mut bytes = format!("{length} {key}=").into_bytes();
+    bytes.extend_from_slice(value);
+    bytes.push(b'\n');
+    bytes
+}
+
+fn with_pax(block: &[u8], name: &str, data: &[u8]) -> Vec<u8> {
+    Tar::new()
+        .entry(b'x', b"PaxHeader", b"", block)
+        .file(name, data)
+        .done()
+}
+
+#[test]
+fn pax_records_are_split_by_their_length_not_at_newlines() {
+    let tag = b"bplist00\n\x01\n\n\xff";
+    let mut block = record("SCHILY.xattr.com.apple.metadata:_kMDItemUserTags", tag);
+    block.extend(record("comment", b"first\nsecond\n"));
+    block.extend(record("path", b"tree/real.txt"));
+    let found = all(with_pax(&block, "plain.txt", b"hello"), None);
+    assert!(found.whole(), "{:?}", found.end);
+    assert_eq!(found.files()["tree/real.txt"], b"hello");
+    let item = &found.items[0].0;
+    assert_eq!(
+        item.attributes,
+        vec![(
+            "com.apple.metadata:_kMDItemUserTags".to_owned(),
+            tag.to_vec()
+        )]
+    );
+}
+
+#[test]
+fn a_record_inside_a_value_is_not_a_record() {
+    let mut block = record(
+        "comment",
+        b"x\n30 path=../../escape\n28 size=0000000000000\n",
+    );
+    block.extend(record("path", b"safe.txt"));
+    let found = all(with_pax(&block, "plain.txt", b"hello"), None);
+    assert!(found.whole(), "{:?}", found.end);
+    assert_eq!(found.files().keys().collect::<Vec<_>>(), ["safe.txt"]);
+    assert_eq!(found.files()["safe.txt"], b"hello");
+    let fake = b"x\n21 path=../../escape\n";
+    let found = all(with_pax(&record("comment", fake), "plain.txt", b"hi"), None);
+    assert!(found.whole(), "{:?}", found.end);
+    assert_eq!(found.files().keys().collect::<Vec<_>>(), ["plain.txt"]);
+}
+
+#[test]
+fn a_size_in_pax_is_used_next_to_a_newline_in_a_value() {
+    let mut block = record("size", b"5");
+    block.extend(record("comment", b"a\nb"));
+    let mut bytes = Tar::new()
+        .entry(b'x', b"PaxHeader", b"", &block)
+        .entry(b'0', b"plain.txt", b"", b"")
+        .file("next.txt", b"more")
+        .done();
+    let at = 512 + block.len().next_multiple_of(512) + 512;
+    let mut data = b"hello".to_vec();
+    data.resize(512, 0);
+    bytes.splice(at..at, data);
+    let found = all(bytes, None);
+    assert!(found.whole(), "{:?}", found.end);
+    assert_eq!(found.files()["plain.txt"], b"hello");
+    assert_eq!(found.files()["next.txt"], b"more");
+}
+
+#[test]
+fn a_size_after_a_newline_in_a_value_is_not_lost() {
+    let mut block = record("comment", b"a\nb");
+    block.extend(record("size", b"5"));
+    let mut bytes = Tar::new()
+        .entry(b'x', b"PaxHeader", b"", &block)
+        .entry(b'0', b"plain.txt", b"", b"")
+        .done();
+    let at = 512 + block.len().next_multiple_of(512) + 512;
+    let mut data = b"hello".to_vec();
+    data.resize(512, 0);
+    bytes.splice(at..at, data);
+    let found = all(bytes, None);
+    assert!(!found.whole());
+    assert!(found.files().is_empty());
+}
+
+#[test]
+fn pax_records_with_a_wrong_length_are_damage() {
+    let long = record("path", b"safe.txt");
+    let mut short = long.clone();
+    short[..2].copy_from_slice(b"05");
+    let mut past = b"9999 path=x\n".to_vec();
+    past.extend(record("comment", b"y"));
+    let wrong: [&[u8]; 8] = [
+        &short,
+        &past,
+        b"99999999999999999999999999 path=x\n",
+        b"18446744073709551615 path=x\n",
+        b"0 path=x\n",
+        b" path=x\n",
+        b"12 path\n",
+        b"abc path=x\n",
+    ];
+    for block in wrong {
+        let found = all(with_pax(block, "plain.txt", b"hello"), None);
+        assert!(!found.whole(), "{:?}", String::from_utf8_lossy(block));
+        assert!(
+            found.files().is_empty(),
+            "{:?}",
+            String::from_utf8_lossy(block)
+        );
+    }
+}
+
+#[test]
+fn a_huge_pax_header_is_refused_without_reading_it() {
+    let mut head = Tar::new()
+        .entry(b'x', b"PaxHeader", b"", b"")
+        .file("plain.txt", b"hello")
+        .done();
+    head[124..135].copy_from_slice(b"77777777777");
+    let sum: u32 = head[..512]
+        .iter()
+        .enumerate()
+        .map(|(at, byte)| {
+            u32::from(if (148..156).contains(&at) {
+                b' '
+            } else {
+                *byte
+            })
+        })
+        .sum();
+    head[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+    let found = all(head, None);
+    assert!(!found.whole());
+    assert!(found.files().is_empty());
+    let block = vec![b'x'; 70 << 20];
+    let found = all(with_pax(&block, "plain.txt", b"hello"), None);
+    assert!(!found.whole());
+    assert!(found.files().is_empty());
+}
