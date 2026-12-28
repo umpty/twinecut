@@ -127,4 +127,59 @@ screencapture -x "$out/service.png"
 do_it press Pack
 must "$command" test --quiet "$desk/service/one.txt.zip"
 quit
+
+echo "quitting while it works"
+mkdir -p "$desk/quit"
+mkfile -n 6g "$desk/quit/zeros.bin"
+(cd "$desk/quit" && zip -0 -q ../quit.zip zeros.bin)
+rm "$desk/quit/zeros.bin"
+hidden() { find "$1" -maxdepth 1 -name '.twinecut-*' | grep -q .; }
+alive() { pgrep -f twinecut-window > /dev/null; }
+quits_clean() {
+  local folder=$1 left=$2
+  shift 2
+  must hidden "$folder"
+  "$@"
+  for _ in $(seq 100); do
+    alive || break
+    sleep 0.2
+  done
+  if alive; then
+    echo "FAILED: it does not quit" >&2
+    status=1
+    pkill -9 -f twinecut-window
+  fi
+  if hidden "$folder" || [ -e "$left" ]; then
+    echo "FAILED: quitting left something behind in $folder" >&2
+    ls -a "$folder" >&2
+    status=1
+  fi
+  rm -rf "$folder"
+}
+cmd_q() { osascript -e 'tell application "System Events" to keystroke "q" using command down'; }
+quit_by_script() { osascript -e 'tell application id "io.github.umpty.twinecut" to quit'; }
+
+mkdir -p "$desk/quit/a"
+cp "$desk/quit.zip" "$desk/quit/a/big.zip"
+start
+open -a /Applications/twinecut.app "$desk/quit/a/big.zip"
+quits_clean "$desk/quit/a" "$desk/quit/a/zeros.bin" quit_by_script
+
+mkdir -p "$desk/quit/b"
+cp "$desk/quit.zip" "$desk/quit/b/big.zip"
+start
+open -a /Applications/twinecut.app "$desk/quit/b/big.zip"
+sleep 1
+"$desk/driver" front
+quits_clean "$desk/quit/b" "$desk/quit/b/zeros.bin" cmd_q
+
+mkdir -p "$desk/quit/c/stuff"
+mkfile -n 6g "$desk/quit/c/stuff/zeros.bin"
+start
+do_it service "$desk/quit/c/stuff"
+do_it see stuff
+"$desk/driver" front
+do_it press Pack
+quits_clean "$desk/quit/c" "$desk/quit/c/stuff.zip" quit_by_script
+rm -rf "$desk/quit" "$desk/quit.zip"
 exit "$status"

@@ -346,6 +346,21 @@ impl Jobs {
         }
     }
 
+    /// Stops everything and waits until it has cleaned up, but never longer than `limit`.
+    pub(crate) fn stop_and_wait(&self, limit: Duration) -> bool {
+        let end = Instant::now() + limit;
+        loop {
+            self.stop_all();
+            if self.all().iter().all(|job| job.state.is_over()) {
+                return true;
+            }
+            if Instant::now() >= end {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     /// Makes an archive and returns how it ended. `None` when it was stopped.
     fn make(
         &self,
@@ -785,6 +800,19 @@ mod tests {
         assert!(why.contains("not an archive"), "{why}");
         desk.start(desk.folder.path().join("missing"));
         assert!(matches!(desk.next(), State::Failed { .. }));
+    }
+
+    #[test]
+    fn stopping_for_a_quit_waits_until_the_jobs_are_gone() {
+        let desk = Desk::new();
+        let file = desk.real("aes256.zip");
+        for _ in 0..4 {
+            desk.start(file.clone());
+        }
+        assert_eq!(desk.next(), State::Password { wrong: false });
+        assert!(desk.jobs.stop_and_wait(Duration::from_secs(60)));
+        assert!(desk.jobs.all().is_empty());
+        assert!(desk.jobs.stop_and_wait(Duration::ZERO));
     }
 
     #[test]
