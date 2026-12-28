@@ -868,11 +868,11 @@ fn a_block_without_the_mark_of_tar_is_an_item_and_not_an_extension() {
 struct Dice(u64);
 
 impl Dice {
-    fn below(&mut self, most: u64) -> u64 {
+    fn below(&mut self, most: usize) -> usize {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
-        self.0 % most
+        usize::try_from(self.0 % most as u64).expect("it is small")
     }
 }
 
@@ -887,9 +887,9 @@ fn what_is_listed_is_what_is_unpacked_for_random_mixes_of_headers() {
     for round in 0..4000 {
         let mut bytes = Vec::new();
         for _ in 0..=dice.below(5) {
-            let mark = dice.below(3) as u8;
-            let name = names[dice.below(4) as usize];
-            let other = names[dice.below(4) as usize];
+            let mark = u8::try_from(dice.below(3)).expect("it is small");
+            let name = names[dice.below(4)];
+            let other = names[dice.below(4)];
             match dice.below(8) {
                 0 => bytes.extend(header(b'x', b"x", b"", &record("path", other), mark)),
                 1 => bytes.extend(header(b'x', b"x", b"", &record("linkpath", other), mark)),
