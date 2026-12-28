@@ -1431,26 +1431,33 @@ mod tests {
     #[test]
     fn a_full_memory_makes_room_again() {
         // Little memory and long contexts: blocks are split, joined and given back all the time.
-        let mut seed = 0x0BAD_CAFEu32;
-        for (size, order) in [(3 << 10, 64), (6 << 10, 5), (12 << 10, 16), (40 << 10, 64)] {
-            let data: Vec<u8> = (0..60_000)
+        for (size, order) in [(3 << 10, 64), (12 << 10, 5), (40 << 10, 16)] {
+            let mut seed = 0x0BAD_CAFEu32;
+            let data: Vec<u8> = (0..200_000)
                 .map(|_| {
                     seed ^= seed << 13;
                     seed ^= seed >> 17;
                     seed ^= seed << 5;
-                    (seed >> 8) as u8 & (seed >> 16) as u8
+                    (seed >> 8) as u8
                 })
                 .collect();
             let mut p = Ppmd7::new(size).unwrap();
             p.init(order);
-            let mut input = Bytes(&data, 1);
+            let mut input = Bytes(&data, 0);
             let mut rc = RangeDecoder::new();
-            assert!(rc.init(&mut Bytes(&[0, 1, 2, 3, 4], 0)));
-            for _ in 0..4_000 {
-                if p.decode_symbol(&mut rc, &mut input) < 0 || p.is_broken() {
+            rc.init(&mut input);
+            let mut symbols = 0;
+            for _ in 0..20_000 {
+                if p.decode_symbol(&mut rc, &mut input) >= 0 {
+                    symbols += 1;
+                    continue;
+                }
+                if p.is_broken() {
                     p.init(order);
                 }
+                rc.init(&mut input);
             }
+            assert!(symbols > 19_000);
         }
     }
 }

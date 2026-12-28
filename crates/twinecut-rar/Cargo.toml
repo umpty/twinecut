@@ -4,7 +4,7 @@ description = "Reads RAR archives. A changed copy of rar-reader 0.1.0, see NOTIC
 version.workspace = true
 edition = "2021"
 rust-version.workspace = true
-license-file = "LICENSE"
+license = "BSD-2-Clause AND ISC"
 repository.workspace = true
 publish = false
 
