@@ -110,6 +110,13 @@ test('draws every state of a job', () => {
     say('job', { id: 1, name: 'first', state });
     expect(main()).toContain(words);
   }
+  say('job', {
+    id: 1,
+    name: 'first',
+    state: { ...done, problems: [{ name: 'a', why: 'is now b' }] },
+  });
+  expect(main()).toContain('2 files in a');
+  expect(main()).not.toContain('not everything');
 });
 
 test('passes every answer on', async () => {

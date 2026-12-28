@@ -135,10 +135,15 @@ impl Tap {
             return Ok(());
         };
         let data_at = header_at + BLOCK;
+        if self.capture.is_some() {
+            return Err(refused());
+        }
+        // Without one of these marks the crate passes such a block on as an item.
+        let known = header.as_ustar().is_some() || header.as_gnu().is_some();
         let block = match header.entry_type() {
-            EntryType::XHeader => Some(Block::Pax),
-            EntryType::GNULongName => Some(Block::Name),
-            EntryType::GNULongLink => Some(Block::Link),
+            EntryType::XHeader if known => Some(Block::Pax),
+            EntryType::GNULongName if known => Some(Block::Name),
+            EntryType::GNULongLink if known => Some(Block::Link),
             _ => None,
         };
         let mut own_size = false;

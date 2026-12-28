@@ -4,8 +4,6 @@
 
 Unpacks zip, rar, 7z, tar and iso archives with a double click, and packs zip and 7z. It reads archives in a process without rights.
 
-Not released yet.
-
 ## Install and update
 
 The application, with the command in it:
@@ -111,7 +109,7 @@ When this does not work, twinecut reads nothing.
 - A name in an old character set is recognised. When two are equally likely, twinecut asks, or stops in a script and says how to choose.
 - Names that Windows does not take, such as `con.txt` or `what?`, are changed there, and the output says so.
 - Left out and named, with exit code 1: paths that lead out of the folder, links that point out of it, and devices. On Windows also links, when the user may not create them.
-- A damaged archive leaves nothing behind. `--keep-damaged` keeps what could be read, in a folder that says that it is damaged. A cut off rar gives the files that are whole. A zip without its end gives nothing, because its list of files is there.
+- A damaged archive leaves nothing behind. `--keep-damaged` keeps what could be read, in a folder that says that it is damaged. A cut off rar gives the files that are whole, but a rar 4 that is cut inside a header, and a rar in parts of which one is cut, can give fewer. A zip without its end gives nothing, because its list of files is there.
 
 ## Development
 
