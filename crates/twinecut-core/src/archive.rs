@@ -745,3 +745,84 @@ pub fn serve() -> io::Result<()> {
     let output = BufWriter::with_capacity(PIECE, io::stdout().lock());
     crate::read::serve(io::stdin().lock(), output)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Says(bool, u32);
+
+    impl Watch for Says {
+        fn large(&mut self) -> bool {
+            self.1 += 1;
+            self.0
+        }
+    }
+
+    fn work<'a>(folder: &Path, progress: Progress, watch: &'a mut Says) -> Result<Work<'a>, Error> {
+        Ok(Work {
+            place: Place::new(folder, None, Charset::UTF_8)?,
+            task: Task::All,
+            charset: None,
+            open: None,
+            item: None,
+            bare_name: String::new(),
+            damaged: Vec::new(),
+            notes: Vec::new(),
+            progress,
+            archive_size: 1000,
+            large: false,
+            watch,
+        })
+    }
+
+    /// Writes one more byte after `progress`, and tells how often somebody was asked.
+    fn go_on(progress: Progress, watch: &mut Says) -> Result<bool, Error> {
+        let folder = tempfile::tempdir().map_err(Error::Open)?;
+        let mut work = work(folder.path(), progress, watch)?;
+        let told = Told::default();
+        work.hear(&told, Report::Data(vec![0]))?;
+        work.hear(&told, Report::Data(vec![0]))
+    }
+
+    #[test]
+    fn a_stream_that_becomes_huge_stops_until_somebody_agrees() {
+        let bytes = |bytes| Progress {
+            bytes,
+            ..Progress::default()
+        };
+        let files = Progress {
+            files: MANY + 1,
+            ..Progress::default()
+        };
+        for progress in [bytes(LARGE), files] {
+            let mut no = Says(false, 0);
+            assert!(matches!(go_on(progress, &mut no), Err(Error::Large)));
+            let mut yes = Says(true, 0);
+            assert!(go_on(progress, &mut yes).unwrap());
+            assert_eq!((no.1, yes.1), (1, 1));
+        }
+        let mut nobody = Says(false, 0);
+        assert!(go_on(bytes(LARGE - 2), &mut nobody).unwrap());
+        assert_eq!(nobody.1, 0);
+    }
+
+    #[test]
+    fn a_file_that_the_reader_never_finished_is_damaged() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut nobody = Says(false, 0);
+        let mut work = work(folder.path(), Progress::default(), &mut nobody).unwrap();
+        let told = Told::default();
+        let item = Item::new(0, RawName::unicode("a"), Kind::File);
+        work.hear(&told, Report::Item(Box::new(item))).unwrap();
+        work.hear(&told, Report::Data(vec![0])).unwrap();
+        let settings = Settings {
+            keep_damaged: true,
+            ..Settings::default()
+        };
+        let fault = Error::Fault(Fault::damaged("the reader is gone"));
+        let outcome = work.finish(Err(fault), "box", &settings).unwrap();
+        assert_eq!((outcome.files, outcome.damaged.len()), (0, 1));
+        assert!(folder.path().join("box (damaged)/a.damaged").is_file());
+    }
+}

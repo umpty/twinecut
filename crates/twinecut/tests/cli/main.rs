@@ -5,5 +5,6 @@ mod make;
 mod marks;
 mod names;
 mod options;
+mod pack;
 mod real;
 mod terminal;

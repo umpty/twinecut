@@ -61,4 +61,6 @@ export async function calls(page: Page): Promise<unknown[]> {
 
 const off = { lookFirst: false, alwaysFolder: false, showResult: false, trash: false };
 
-export const start = { snapshot: { jobs: [], choices: off, inside: null, system: 'linux' } };
+export const start = {
+  snapshot: { jobs: [], choices: off, inside: null, packing: null, menu: null },
+};

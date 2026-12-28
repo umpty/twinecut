@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Service
+MimeType=all/all;
+Actions=pack;
+X-KDE-Priority=TopLevel
+
+[Desktop Action pack]
+Name=Pack with twinecut
+Icon=twinecut
+Exec=twinecut-window --pack %F

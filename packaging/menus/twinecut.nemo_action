@@ -1,0 +1,7 @@
+[Nemo Action]
+Name=Pack with twinecut
+Exec=twinecut-window --pack %F
+Icon-Name=twinecut
+Selection=NotNone
+Extensions=any;
+Quote=double

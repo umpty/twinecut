@@ -16,9 +16,11 @@ use tauri::{
 };
 use tauri_plugin_dialog::DialogExt;
 
+use crate::bundle::{self, Packing, Way};
 use crate::inside::{Inside, Rows};
 use crate::jobs::{self, Answer, Change, Choices, Job, Jobs, LookError, Wish};
 use crate::memory;
+use crate::menu;
 use crate::reveal::reveal;
 
 const MAIN: &str = "main";
@@ -30,6 +32,7 @@ const FAREWELL: Duration = Duration::from_millis(900);
 struct Desk {
     jobs: Jobs,
     inside: Mutex<Option<Inside>>,
+    packing: Mutex<Option<Packing>>,
     choices: Mutex<Choices>,
     /// Whether the user opened the application itself, so that it stays.
     stays: Mutex<bool>,
@@ -53,7 +56,9 @@ struct Snapshot {
     jobs: Vec<Job>,
     choices: Choices,
     inside: Option<About>,
-    system: &'static str,
+    packing: Option<bundle::About>,
+    /// Whether Explorer has the entry to pack. Only Windows has this.
+    menu: Option<bool>,
 }
 
 #[derive(Clone, Serialize)]
@@ -82,7 +87,8 @@ fn snapshot(desk: State<'_, Desk>) -> Snapshot {
         jobs: desk.jobs.all(),
         choices: desk.choices(),
         inside: lock(&desk.inside).as_ref().map(About::of),
-        system: std::env::consts::OS,
+        packing: lock(&desk.packing).as_ref().map(Packing::about),
+        menu: menu::is_on(),
     }
 }
 
@@ -124,6 +130,11 @@ fn choose(app: AppHandle, desk: State<'_, Desk>, choices: Choices) -> Result<(),
     Ok(())
 }
 
+#[tauri::command]
+async fn switch_menu(on: bool) -> Result<(), String> {
+    menu::switch(on)
+}
+
 /// Lets the user pick archives, to unpack or to look into one.
 #[tauri::command]
 async fn pick(app: AppHandle, look: bool) {
@@ -147,6 +158,70 @@ async fn pick(app: AppHandle, look: bool) {
     } else {
         unpack(&app, files);
     }
+}
+
+/// Lets the user pick what to pack. Without a choice the form comes with nothing in it.
+#[tauri::command]
+async fn pick_for_pack(app: AppHandle, folders: Option<bool>) {
+    let picked = match folders {
+        None => Vec::new(),
+        Some(true) => app
+            .dialog()
+            .file()
+            .blocking_pick_folders()
+            .unwrap_or_default(),
+        Some(false) => app
+            .dialog()
+            .file()
+            .blocking_pick_files()
+            .unwrap_or_default(),
+    };
+    let paths = picked.into_iter().filter_map(|file| file.into_path().ok());
+    prepare_pack(&app, paths.collect());
+}
+
+/// Lets the user pick the folder that the archive goes into.
+#[tauri::command]
+async fn pick_place(app: AppHandle) {
+    let picked = app.dialog().file().blocking_pick_folder();
+    if let Some(folder) = picked.and_then(|folder| folder.into_path().ok()) {
+        if let Some(packing) = lock(&app.state::<Desk>().packing).as_mut() {
+            packing.put_into(folder);
+        }
+        prepare_pack(&app, Vec::new());
+    }
+}
+
+#[tauri::command]
+fn pack(desk: State<'_, Desk>, way: Way) -> Result<(), String> {
+    let mut packing = lock(&desk.packing);
+    let Some(chosen) = packing.as_ref() else {
+        return Err("there is nothing to pack".to_owned());
+    };
+    let bundle = chosen.finish(way)?;
+    *packing = None;
+    drop(packing);
+    desk.jobs.pack(bundle, &desk.choices());
+    Ok(())
+}
+
+#[tauri::command]
+fn close_pack(desk: State<'_, Desk>) {
+    *lock(&desk.packing) = None;
+}
+
+/// Asks how to pack these, together with what was chosen before.
+fn prepare_pack(app: &AppHandle, paths: Vec<PathBuf>) {
+    let about = {
+        let desk = app.state::<Desk>();
+        let mut packing = lock(&desk.packing);
+        let packing = packing.get_or_insert_with(Packing::new);
+        packing.add(paths);
+        packing.about()
+    };
+    // Without a window nobody listens, and the window asks for a snapshot when it comes.
+    drop(app.emit("packing", about));
+    open_window(app);
 }
 
 #[tauri::command]
@@ -314,7 +389,8 @@ fn leave(app: AppHandle) {
             .all()
             .iter()
             .all(|job| job.state.is_over() && !job.state.needs_attention());
-        if nothing_left && lock(&desk.inside).is_none() && !*lock(&desk.stays) {
+        let is_asking = lock(&desk.inside).is_some() || lock(&desk.packing).is_some();
+        if nothing_left && !is_asking && !*lock(&desk.stays) {
             app.exit(0);
         }
     });
@@ -341,6 +417,13 @@ fn reader() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(name))
 }
 
+/// With this argument the menus of Windows and Linux start the program for what is to be packed.
+const PACK: &str = "--pack";
+
+fn wants_pack(arguments: &[String]) -> bool {
+    arguments.get(1).is_some_and(|argument| argument == PACK)
+}
+
 fn files_of(arguments: impl IntoIterator<Item = String>, folder: &Path) -> Vec<PathBuf> {
     arguments
         .into_iter()
@@ -358,8 +441,11 @@ pub(crate) fn run() {
     #[cfg(windows)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(
         |app, arguments, folder| {
+            let to_pack = wants_pack(&arguments);
             let files = files_of(arguments, Path::new(&folder));
-            if files.is_empty() {
+            if to_pack {
+                prepare_pack(app, files);
+            } else if files.is_empty() {
                 *lock(&app.state::<Desk>().stays) = true;
                 open_window(app);
             } else {
@@ -381,7 +467,12 @@ pub(crate) fn run() {
             folder,
             find,
             close_inside,
-            take
+            take,
+            pick_for_pack,
+            pick_place,
+            pack,
+            close_pack,
+            switch_menu
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::DragDrop(event) = event {
@@ -391,7 +482,11 @@ pub(crate) fn run() {
                     DragDropEvent::Leave => drop(app.emit("drag", false)),
                     DragDropEvent::Drop { paths, .. } => {
                         drop(app.emit("drag", false));
-                        unpack(app, paths.clone());
+                        if bundle::are_archives(paths) {
+                            unpack(app, paths.clone());
+                        } else {
+                            prepare_pack(app, paths.clone());
+                        }
                     }
                     _ => {}
                 }
@@ -409,6 +504,7 @@ pub(crate) fn run() {
     app.manage(Desk {
         jobs: Jobs::new(reader(), move |change| changed(&handle_of_jobs, change)),
         inside: Mutex::new(None),
+        packing: Mutex::new(None),
         choices: Mutex::new(memory::load(&folder)),
         stays: Mutex::new(false),
         early: Mutex::new(Some(Vec::new())),
@@ -420,8 +516,21 @@ pub(crate) fn run() {
 fn begin(app: &AppHandle) {
     let desk = app.state::<Desk>();
     let here = std::env::current_dir().unwrap_or_default();
-    let mut files = files_of(std::env::args(), &here);
+    let arguments: Vec<String> = std::env::args_os()
+        .map(|argument| argument.to_string_lossy().into_owned())
+        .collect();
+    #[cfg(target_os = "macos")]
+    {
+        let app = app.clone();
+        twinecut_system::services::offer_packing(move |paths| prepare_pack(&app, paths));
+    }
+    let to_pack = wants_pack(&arguments);
+    let mut files = files_of(arguments, &here);
     files.extend(lock(&desk.early).take().unwrap_or_default());
+    if to_pack {
+        prepare_pack(app, files);
+        return;
+    }
     if !files.is_empty() {
         open_files(app, files);
         return;
@@ -436,7 +545,8 @@ fn begin(app: &AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(PATIENCE);
         let desk = app.state::<Desk>();
-        let is_idle = desk.jobs.all().is_empty() && lock(&desk.inside).is_none();
+        let is_asking = lock(&desk.inside).is_some() || lock(&desk.packing).is_some();
+        let is_idle = desk.jobs.all().is_empty() && !is_asking;
         let mut stays = lock(&desk.stays);
         if is_idle && !*stays {
             *stays = true;

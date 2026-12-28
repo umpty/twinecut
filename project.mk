@@ -1,4 +1,4 @@
-UNCOVERED := crates/twinecut-system/(tests|src/(windows|linux)\.rs)
+UNCOVERED := crates.twinecut-system.(tests|src.(windows|linux|services)\.rs)
 
 .PHONY: check-window check-app bundle
 

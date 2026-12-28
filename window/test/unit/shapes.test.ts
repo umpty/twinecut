@@ -26,6 +26,7 @@ test('switches are off unless they are on', () => {
     jobs: [],
     choices: { trash: true, other: 1 },
     inside: null,
+    packing: null,
   });
   expect(choices).toEqual({
     lookFirst: false,

@@ -3,9 +3,11 @@
 //! The application: opens archives that are double clicked, and shows a window only when there is
 //! something to see.
 
+mod bundle;
 mod inside;
 mod jobs;
 mod memory;
+mod menu;
 mod reveal;
 mod shell;
 

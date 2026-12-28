@@ -62,7 +62,9 @@ case "$(uname -s)" in
   *)
     (cd "$desk" && 7z x "$packages"/twinecut-app-*-x86_64.zip > /dev/null)
     app=$(echo "$desk"/twinecut-app-*/twinecut-window.exe)
-    launch() { "$app" "$(cygpath -w "$1")" & }
+    launch() {
+      if [ "$1" = --pack ]; then "$app" --pack "$(cygpath -w "$2")" & else "$app" "$(cygpath -w "$1")" & fi
+    }
     picture() {
       powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; \$b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; \$p = New-Object Drawing.Bitmap \$b.Width, \$b.Height; [Drawing.Graphics]::FromImage(\$p).CopyFromScreen(0, 0, 0, 0, \$p.Size); \$p.Save('$(cygpath -w "$out/$1.png")')"
     }
@@ -114,6 +116,26 @@ wait_for shown || fail "no window tells about the damage"
 sleep 3
 picture damaged
 if [ -e "$desk/half" ]; then fail "half an archive looks like a whole one"; fi
+
+if [ "$(uname -s)" = Darwin ]; then
+  echo "every part of the window"
+  "$(dirname "$0")/mac.sh" "$out" || status=1
+  launch "$desk/half.tar.gz"
+  wait_for shown || fail "no window tells about the damage"
+else
+  echo "packing, as the menu of the files starts it"
+  mkdir -p "$desk/notes"
+  echo hello > "$desk/notes/letter.txt"
+  launch --pack "$desk/notes"
+  wait_for shown || fail "no window asks how to pack"
+  sleep 3
+  picture packing
+  write ''
+  if ! wait_for test -s "$desk/notes.zip"; then
+    picture not-packed
+    fail "nothing was packed"
+  fi
+fi
 
 echo "staying open"
 # shellcheck disable=SC2046 # one word for every process

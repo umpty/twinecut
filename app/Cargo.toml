@@ -26,6 +26,7 @@ tauri = { version = "2.13", features = [] }
 tauri-plugin-dialog = "2.9"
 trash = "5.4.2"
 twinecut-core = { path = "../crates/twinecut-core" }
+twinecut-system = { path = "../crates/twinecut-system", features = ["services"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gio = "0.22.11"

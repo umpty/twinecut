@@ -15,6 +15,7 @@ const rows = [
 const none = { rows: [], count: 0 };
 let folder: unknown = { rows, count: 9 };
 let next = 0;
+let refuse = true;
 
 function say(event: string, payload: unknown): void {
   callbacks.get(listeners.get(event) ?? -1)?.({ event, id: 0, payload });
@@ -62,12 +63,17 @@ beforeAll(async () => {
         if (command === 'show') {
           return Promise.reject('it is not there any more');
         }
+        if (command === 'pack' && refuse) {
+          return Promise.reject('it needs a name');
+        }
         const running = { kind: 'running', files: 1, bytes: 5, total: 0 };
         return {
           snapshot: {
             jobs: [{ id: 1, name: 'first', state: running }],
             choices: { trash: true },
             inside: null,
+            packing: null,
+            menu: true,
           },
           folder,
           find: none,
@@ -238,4 +244,56 @@ test('walks through an archive', async () => {
   button('Back').click();
   button('Back').click();
   expect(main()).toContain('Drop archives here');
+});
+
+test('asks how to pack', async () => {
+  const field = (name: string) => {
+    const found = document.querySelector(`main [name="${name}"]`);
+    if (!(found instanceof HTMLInputElement)) {
+      throw new Error(`there is no field ${name}`);
+    }
+    return found;
+  };
+  const submit = () => document.querySelector<HTMLFormElement>('main form')?.requestSubmit();
+  told();
+  document.querySelector<HTMLButtonElement>('#pack')?.click();
+  say('packing', { name: 'archive', shown: [], count: 0, folder: '' });
+  expect(main()).toContain('Nothing chosen');
+  for (const name of ['Add files', 'Add folders', 'Choose']) {
+    button(name).click();
+  }
+  say('packing', { name: 'notes', shown: ['notes'], count: 1, folder: 'kim' });
+  expect(field('name').value).toBe('notes');
+  expect(told()).toEqual([
+    ['pick_for_pack', { folders: null }],
+    ['pick_for_pack', { folders: false }],
+    ['pick_for_pack', { folders: true }],
+    ['pick_place', {}],
+  ]);
+  await userEvent.type(field('password'), 'one');
+  submit();
+  expect(main()).toContain('The passwords differ');
+  await userEvent.type(field('again'), 'one');
+  submit();
+  await vi.waitFor(() => expect(main()).toContain('it needs a name'));
+  refuse = false;
+  submit();
+  await vi.waitFor(() => expect(main()).toContain('Drop archives here'));
+  const way = { name: 'notes', format: 'zip', password: 'one' };
+  expect(told()).toEqual([
+    ['pack', { way }],
+    ['pack', { way }],
+  ]);
+  say('packing', { name: 'archive', shown: ['a', 'b', 'c'], count: 4, folder: 'kim' });
+  expect(main()).toContain('a, b, c and 1 more');
+  button('Cancel').click();
+  expect(told()).toEqual([['close_pack', {}]]);
+});
+
+test('switches the entry in the menu of Explorer', () => {
+  const boxes = document.querySelectorAll<HTMLInputElement>('#settings-form input');
+  const last = [...boxes].at(-1);
+  expect(last?.checked).toBe(true);
+  last?.click();
+  expect(told()).toEqual([['switch_menu', { on: false }]]);
 });

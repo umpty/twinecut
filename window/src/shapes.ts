@@ -62,10 +62,21 @@ export type Refused = {
   readonly wrong: boolean;
 };
 
+/** What was chosen to be packed. */
+export type Bundle = {
+  readonly name: string;
+  readonly shown: readonly string[];
+  readonly count: number;
+  readonly folder: string;
+};
+
 export type Snapshot = {
   readonly jobs: readonly Job[];
   readonly choices: Choices;
   readonly inside: About | undefined;
+  readonly packing: Bundle | undefined;
+  /** Whether Explorer has the entry to pack. Other systems do not ask. */
+  readonly menu: boolean | undefined;
 };
 
 type Fields = Readonly<Record<string, unknown>>;
@@ -188,8 +199,13 @@ export function refused(value: unknown): Refused {
   };
 }
 
+export function bundle(value: unknown): Bundle {
+  const { name, shown, count, folder } = fields(value);
+  return { name: text(name), shown: list(shown, text), count: number(count), folder: text(folder) };
+}
+
 export function snapshot(value: unknown): Snapshot {
-  const { jobs, choices, inside } = fields(value);
+  const { jobs, choices, inside, packing, menu } = fields(value);
   const on = fields(choices);
   return {
     jobs: list(jobs, job),
@@ -200,5 +216,7 @@ export function snapshot(value: unknown): Snapshot {
       trash: on['trash'] === true,
     },
     inside: inside === null ? undefined : about(inside),
+    packing: packing === null ? undefined : bundle(packing),
+    menu: typeof menu === 'boolean' ? menu : undefined,
   };
 }

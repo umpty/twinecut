@@ -45,15 +45,16 @@ Everything that reads archives is Rust, without a line of C. That was the choice
 
 In this order, each a slice that works by itself:
 
-1. The command and the core on three systems: unpack, list, test. zip, 7z, rar, tar with gz, bz2, xz, zst, lz, lz4, lzma and Z, iso, and single compressed files. Passwords for zip and 7z. Parts. Character sets.
+1. The command and the core on three systems: unpack, list, test. zip, 7z, rar, tar with gz, bz2, xz, zst, lz, lz4, lzma and Z, iso, and single compressed files. Passwords for zip, 7z and rar. Parts. Character sets.
 2. The application: double click, progress, questions, a look inside, taking out one file.
-3. Passwords for rar, and making a zip or a 7z.
+3. Making a zip or a 7z: from the command, the window, and the menus of Finder, Explorer and the file managers of Linux.
 
 ## Non goals
 
 - Changing an archive that exists.
 - Formats that nobody sends any more: ace, arj, sit, lha.
 - Making rar, which its owner does not allow.
+- Dragging a file out of the window. Take out puts it next to the archive or where you say.
 - Mounting discs, and discs with UDF only.
 - Repairing with recovery records.
 
@@ -67,7 +68,7 @@ It says so by name when it meets one of these:
 
 ## Updates
 
-In the README. The command is installed by the installer of umpty or Homebrew and updated the same way. Nothing is stored between runs.
+In the README. The command is installed by the installer of umpty or Homebrew and updated the same way. The command stores nothing between runs, and the application its four switches.
 
 ## Budgets
 

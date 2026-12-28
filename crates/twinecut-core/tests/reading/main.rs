@@ -629,3 +629,25 @@ fn no_change_makes_it_fall_over() {
         }
     }
 }
+
+/// A folder that is its own parent would never end.
+#[test]
+fn folders_of_a_disc_that_contain_each_other_are_noticed() {
+    let mut disc = archive("ridge.iso");
+    let number = |disc: &[u8], at: usize| {
+        let bytes = disc[at..at + 4].try_into().expect("it is long enough");
+        u32::from_le_bytes(bytes) as usize
+    };
+    let first = 16 * 2048 + 156;
+    let (place, size) = (first + 2, first + 10);
+    let mut at = number(&disc, place) * 2048;
+    // The first two are the folder itself and the one around it.
+    for _ in 0..2 {
+        at += usize::from(disc[at]);
+    }
+    assert_eq!(disc[at + 25] & 2, 2, "it is a folder");
+    disc.copy_within(place..size + 8, at + 2);
+    let found = run(vec![disc], Joint::Cut, Task::List, None);
+    let expected = Fault::damaged("its folders contain each other");
+    assert_eq!(found.end, Some(Err(expected)));
+}

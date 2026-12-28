@@ -9,6 +9,8 @@ use std::sync::Arc;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(all(target_os = "macos", feature = "services"))]
+pub mod services;
 #[cfg(unix)]
 mod unix;
 #[cfg(windows)]
