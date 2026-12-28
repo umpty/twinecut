@@ -75,12 +75,13 @@ cp -R tree want-disc && rm want-disc/link
 mkdir -p want-capitals && (cd want-disc && tar -c .) | tar -x -C want-capitals --transform 's/.*/\U&/'
 
 failed=0
+log=$PWD/rar.log
 pack() {
   local program=$1
   shift
-  if ! "$program" a -r -ol "$@" > rar.log 2>&1; then
+  if ! "$program" a -r -ol "$@" > "$log" 2>&1; then
     echo "$program $*"
-    cat rar.log
+    cat "$log"
     failed=1
   fi
 }
