@@ -18,10 +18,13 @@ tree=/tree
 install -Dm755 target/release/twinecut "$tree/usr/bin/twinecut"
 install -Dm755 app/target/release/twinecut-window "$tree/usr/bin/twinecut-window"
 install -Dm644 packaging/twinecut.desktop "$tree/usr/share/applications/twinecut.desktop"
+install -Dm644 packaging/menus/twinecut.nemo_action "$tree/usr/share/nemo/actions/twinecut.nemo_action"
+install -Dm644 packaging/menus/twinecut-pack.desktop "$tree/usr/share/kio/servicemenus/twinecut-pack.desktop"
+install -Dm644 packaging/menus/twinecut-nautilus.py "$tree/usr/share/nautilus-python/extensions/twinecut.py"
 install -Dm644 .github/logo.svg "$tree/usr/share/icons/hicolor/scalable/apps/twinecut.svg"
 install -d "$tree/usr/share/icons/hicolor/128x128/apps" "$tree/usr/share/man/man1"
 rsvg-convert --width 128 --height 128 .github/logo.svg --output "$tree/usr/share/icons/hicolor/128x128/apps/twinecut.png"
-for page in '' unpack list test; do
+for page in '' unpack list test pack; do
   # shellcheck disable=SC2086 # without a page there is no argument
   target/release/twinecut man $page | gzip -9n > "$tree/usr/share/man/man1/twinecut${page:+-$page}.1.gz"
 done
@@ -45,6 +48,7 @@ Architecture: $arch
 Maintainer: umpty <noreply@users.noreply.github.com>
 Installed-Size: $(du -sk "$tree/usr" | cut -f 1)
 Depends: $needs
+Suggests: python3-nautilus
 Section: utils
 Priority: optional
 Homepage: https://github.com/umpty/twinecut

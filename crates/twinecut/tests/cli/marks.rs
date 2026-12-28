@@ -83,6 +83,25 @@ mod download {
         }
     }
 
+    /// macOS looks at the mark of a folder before it starts an application.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn folders_and_links_of_an_archive_are_marked_too() {
+        let desk = Desk::new();
+        let archive = Tar::new()
+            .entry(b'5', b"app/empty/", b"", b"")
+            .file("app/run", b"x")
+            .link("app/link", "run")
+            .hard_link("app/same", "app/run")
+            .done();
+        mark(&desk.put("a.tar", &archive));
+        let answer = desk.unpack("a.tar");
+        assert_eq!(answer.code, 0, "{}", answer.err);
+        for path in ["app/empty", "app/link", "app/same"] {
+            assert_eq!(read(&desk.path(path)).as_deref(), Some(MARK), "{path}");
+        }
+    }
+
     #[test]
     fn what_was_not_downloaded_is_not_marked() {
         let desk = Desk::new();

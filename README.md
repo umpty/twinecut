@@ -2,7 +2,7 @@
 
 # twinecut
 
-Unpacks zip, rar, 7z, tar and iso archives with a double click, and reads them in a process without rights.
+Unpacks zip, rar, 7z, tar and iso archives with a double click, and packs zip and 7z. It reads archives in a process without rights.
 
 Not released yet.
 
@@ -45,6 +45,12 @@ A double click unpacks an archive next to itself. A window only comes when it ta
 
 Open the application itself to look inside an archive and take out one file, to unpack several, and for the settings. Archives can be dropped on the window.
 
+**Pack** makes a zip or a 7z, with a name and a place of your choice and with a password if you want. Files and folders that are dropped on the window are there to be packed as well. The archive is read back and compared before it gets its name. The menus have it too:
+
+- macOS: right click in Finder, Services, Pack with twinecut.
+- Windows: right click in Explorer, Pack with twinecut, after you switch it on in Settings. Windows 11 has it under Show more options.
+- Linux: right click in the file managers of KDE and Cinnamon. GNOME needs the package `python3-nautilus`.
+
 ### In a terminal
 
 ```sh
@@ -63,6 +69,13 @@ twinecut test photos.zip
 twinecut unpack --only docs/manual.pdf --to ~/Desktop release.tar.gz
 twinecut unpack --password-file secret.txt backup.7z.001
 ```
+
+```sh
+twinecut pack photos
+twinecut pack --output backup.7z --password notes letters
+```
+
+`pack` makes a zip or a 7z, reads it back and compares it before it gets its name. Extended attributes and owners do not go in.
 
 `twinecut help unpack` describes every option, the JSON output and the exit codes. `twinecut completions <shell>` prints a completion script and `twinecut man` the manual page.
 

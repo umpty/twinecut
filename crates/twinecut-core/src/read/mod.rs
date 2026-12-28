@@ -369,3 +369,46 @@ fn bare(session: &Session, mut input: Box<dyn Read>) -> Result<()> {
         None => Ok(()),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Kind, RawName};
+
+    struct Nobody;
+
+    impl Host for Nobody {
+        fn fetch(&mut self, _: u32, _: u64, _: u32) -> io::Result<Vec<u8>> {
+            Ok(Vec::new())
+        }
+
+        fn tell(&mut self, _: &Report) -> io::Result<()> {
+            Ok(())
+        }
+
+        fn content(&mut self, _: &[u8]) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_file_of_another_size_than_it_says_is_damaged() {
+        let session = Session {
+            host: Rc::new(RefCell::new(Nobody)),
+            task: Task::All,
+            password: None,
+            memory: 0,
+        };
+        for (told, whole) in [
+            (None, true),
+            (Some(4), true),
+            (Some(3), false),
+            (Some(5), false),
+        ] {
+            let mut item = Item::new(0, RawName::unicode("a"), Kind::File);
+            item.size = told;
+            let fault = session.file(item, &mut b"four".as_slice()).unwrap();
+            assert_eq!(fault.is_none(), whole, "{told:?}");
+        }
+    }
+}

@@ -137,6 +137,15 @@ test('says what did not come out and keeps what is whole', async ({ page }) => {
   await expect(page.getByText('Drop archives here')).toBeVisible();
 });
 
+test('keeps the buttons in sight when the work above grows', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 440 });
+  const jobs = states.filter(({ id }) => id === 6 || id === 7);
+  await pretend(page, { ...looking, snapshot: { ...looking.snapshot, jobs } });
+  await page.goto('');
+  await page.getByRole('row', { name: 'a.txt' }).click();
+  await expect(page.getByRole('button', { name: 'Take out to' })).toBeInViewport({ ratio: 1 });
+});
+
 test('looks inside with the keyboard alone', async ({ page }) => {
   await pretend(page, looking);
   await page.goto('');
@@ -196,6 +205,55 @@ test('keeps the settings', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Settings' })).toBeFocused();
 });
 
+const chosen = { name: 'archive', shown: ['notes', 'a.txt', 'b.txt'], count: 5, folder: 'kim' };
+
+test('packs what was chosen', async ({ page }) => {
+  await pretend(page, start);
+  await page.goto('');
+  await page.getByRole('button', { name: 'Pack' }).click();
+  expect(await calls(page)).toEqual([['pick_for_pack', { folders: null }]]);
+  await say(page, 'packing', { name: 'archive', shown: [], count: 0, folder: '' });
+  const form = page.locator('form[data-part~="pack"]');
+  await expect(form.getByRole('button', { name: 'Pack' })).toBeDisabled();
+  await expectAccessible(page);
+  await form.getByRole('button', { name: 'Add folders' }).click();
+  await say(page, 'packing', chosen);
+  await expect(form).toContainText('notes, a.txt, b.txt and 2 more');
+  await expect(form.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('archive');
+  await form.getByRole('textbox', { name: 'Name', exact: true }).fill('letters');
+  await form.getByRole('button', { name: 'Add files' }).click();
+  await form.getByRole('button', { name: 'kim' }).click();
+  await say(page, 'packing', { ...chosen, folder: 'disk' });
+  await expect(form.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('letters');
+  await form.getByLabel('Kind').selectOption('7z');
+  await form.getByLabel('Password').fill('one');
+  await form.getByLabel('Repeat').fill('two');
+  await expectAccessible(page);
+  await expectFits(page);
+  await calls(page);
+  await page.keyboard.press('Enter');
+  await expect(form).toContainText('The passwords differ');
+  expect(await calls(page)).toEqual([]);
+  await form.getByLabel('Repeat').fill('one');
+  await page.keyboard.press('Enter');
+  await expect(form).toHaveCount(0);
+  const way = { name: 'letters', format: '7z', password: 'one' };
+  expect(await calls(page)).toEqual([['pack', { way }]]);
+});
+
+test('says why it cannot be packed, and lets go of it', async ({ page }) => {
+  const packing = { ...start.snapshot, packing: chosen };
+  await pretend(page, { snapshot: packing, pack: { refused: 'it needs a name' } });
+  await page.goto('');
+  const form = page.locator('form[data-part~="pack"]');
+  await form.getByRole('button', { name: 'Pack' }).click();
+  await expect(form.getByRole('alert')).toHaveText('it needs a name');
+  await calls(page);
+  await form.getByRole('button', { name: 'Cancel' }).click();
+  await expect(form).toHaveCount(0);
+  expect(await calls(page)).toEqual([['close_pack', {}]]);
+});
+
 test('says so when the program answers nonsense', async ({ page }) => {
   await pretend(page, { snapshot: { jobs: 'none' } });
   await page.goto('');
@@ -209,6 +267,7 @@ if (pictures !== undefined) {
       empty: start,
       jobs: { snapshot: { ...start.snapshot, jobs: states } },
       inside: looking,
+      packing: { snapshot: { ...start.snapshot, packing: chosen } },
     })) {
       for (const width of [420, 640, 1024]) {
         test(`${name} ${scheme} ${width}`, async ({ page, browserName }) => {

@@ -25,12 +25,14 @@ h2 {
 }
 
 input,
+select,
 button {
   color: inherit;
   font: inherit;
 }
 
 button,
+select,
 input:not([type="checkbox"], [type="radio"]) {
   block-size: var(--size-4);
   padding-inline: var(--space-3);

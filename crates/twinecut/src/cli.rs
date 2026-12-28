@@ -5,12 +5,13 @@ use std::process::ExitCode;
 
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use twinecut_core::charset::{self, Charset};
+use twinecut_core::pack::Format;
 
 use crate::output::{Failure, Output};
-use crate::{list, unpack};
+use crate::{list, pack, unpack};
 
 pub(crate) const FAILED: u8 = 1;
-const WRONG_USAGE: u8 = 2;
+pub(crate) const WRONG_USAGE: u8 = 2;
 pub(crate) const UNFINISHED: u8 = 3;
 const STOPPED: u8 = 130;
 
@@ -18,10 +19,11 @@ const HELP: &str = "\
 Examples:
   twinecut unpack photos.zip
   twinecut list photos.zip
+  twinecut pack photos
 
 Exit codes:
   0    everything was done
-  1    something was not unpacked, or test found damage
+  1    something was not unpacked or packed, or test found damage
   2    wrong usage
   3    test could not read an archive
   130  stopped by Ctrl-C or a termination signal";
@@ -77,7 +79,31 @@ complete.
 Example:
   twinecut test photos.zip";
 
-/// Unpacks archives, and reads them in a process without rights
+const PACK_HELP: &str = "\
+The archive goes next to the first thing in it, under its name, or under the
+name archive when there are more. Nothing that exists is ever replaced: the new
+one gets a number. A file given with --output has to be new.
+
+The archive is read back and compared before it gets its name. Links are stored
+as links. The files .DS_Store of macOS stay out, and so do extended attributes
+and owners.
+
+A password makes a zip with AES of 256 bits, in which the names can still be
+read, or a 7z in which they cannot. It is taken from --password-file or from the
+environment variable TWINECUT_PASSWORD, or asked for with --password.
+
+With --json the output is one object:
+  path      the archive, or null
+  files     how many files are in it
+  bytes     how large they are together
+  left_out  what an archive cannot hold
+  error     why there is none, or null
+
+Examples:
+  twinecut pack photos
+  twinecut pack --output backup.7z --password notes letters";
+
+/// Unpacks and makes archives, and reads them in a process without rights
 #[derive(Debug, Parser)]
 #[command(name = "twinecut", version, after_help = HELP)]
 struct Cli {
@@ -96,6 +122,9 @@ enum Command {
     /// Check whether archives are whole
     #[command(after_help = TEST_HELP)]
     Test(Common),
+    /// Make a zip or a 7z
+    #[command(after_help = PACK_HELP)]
+    Pack(Pack),
     /// Print the completion script for a shell
     Completions { shell: clap_complete::Shell },
     /// Print the manual page of the program or of one command
@@ -107,6 +136,49 @@ enum Page {
     Unpack,
     List,
     Test,
+    Pack,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub(crate) enum Kind {
+    Zip,
+    #[value(name = "7z")]
+    SevenZip,
+}
+
+impl From<Kind> for Format {
+    fn from(kind: Kind) -> Self {
+        match kind {
+            Kind::Zip => Self::Zip,
+            Kind::SevenZip => Self::SevenZip,
+        }
+    }
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct Pack {
+    /// Files and folders
+    #[arg(required = true, value_name = "PATH")]
+    pub(crate) paths: Vec<PathBuf>,
+    /// The archive to make, ending in .zip or .7z
+    #[arg(long, short, value_name = "FILE")]
+    pub(crate) output: Option<PathBuf>,
+    /// The kind of archive. Without it the name decides, and otherwise zip
+    #[arg(long)]
+    pub(crate) format: Option<Kind>,
+    /// Ask for a password on the terminal
+    #[arg(long, conflicts_with = "password_file")]
+    pub(crate) password: bool,
+    /// Read the password from the first line of this file, or from the standard
+    /// input with -
+    #[arg(long, value_name = "FILE")]
+    pub(crate) password_file: Option<PathBuf>,
+    /// Print one JSON object
+    #[arg(long)]
+    pub(crate) json: bool,
+    /// Print only errors
+    #[arg(long, short)]
+    pub(crate) quiet: bool,
 }
 
 #[derive(Debug, Args)]
@@ -180,6 +252,7 @@ pub(crate) fn main() -> ExitCode {
         Command::Unpack(arguments) => unpack::unpack(&arguments, &mut output),
         Command::List(arguments) => list::list(&arguments, &mut output),
         Command::Test(arguments) => unpack::test(&arguments, &mut output),
+        Command::Pack(arguments) => pack::pack(&arguments, &mut output),
         Command::Completions { shell } => {
             let mut script = Vec::new();
             clap_complete::generate(shell, &mut Cli::command(), "twinecut", &mut script);
@@ -206,6 +279,7 @@ fn man(page: Option<Page>) -> Result<Vec<u8>, Failure> {
             Page::Unpack => ("unpack", "twinecut-unpack"),
             Page::List => ("list", "twinecut-list"),
             Page::Test => ("test", "twinecut-test"),
+            Page::Pack => ("pack", "twinecut-pack"),
         };
         if let Some(found) = command.find_subcommand(name) {
             command = found.clone().name(title);

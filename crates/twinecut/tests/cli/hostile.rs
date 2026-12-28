@@ -321,6 +321,7 @@ fn what_does_not_fit_on_this_system_is_named_and_the_rest_comes_out() {
     let archive = Tar::new()
         .file("taken", b"a file")
         .file("taken/inside", b"it cannot be here")
+        .entry(b'5', b"taken/", b"", b"")
         .entry(b'x', b"extra", b"", entry(&deep).as_bytes())
         .file("deep", b"x")
         .file("good", b"good")
@@ -333,6 +334,7 @@ fn what_does_not_fit_on_this_system_is_named_and_the_rest_comes_out() {
         "{}",
         answer.err
     );
+    assert!(answer.err.contains("left out taken/:"), "{}", answer.err);
     assert!(answer.err.contains("too deep"), "{}", answer.err);
     let state = desk.state();
     assert_eq!(state["a/good"], "good");

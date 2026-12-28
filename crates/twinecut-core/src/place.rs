@@ -519,6 +519,7 @@ impl Place {
             let size = from.metadata().map_err(trouble(&from))?.len();
             self.make_sure_of(size)?;
             fs::copy(&from, &path).map_err(trouble(&path))?;
+            self.put_mark(&path);
         }
         self.files += 1;
         self.placed.insert(key(name).to_owned(), path);
@@ -914,5 +915,46 @@ fn unlock(path: &Path) {
         )]
         permissions.set_readonly(false);
         drop(fs::set_permissions(path, permissions));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn some_room_on_the_disk_stays_free() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut place = Place::new(folder.path(), None, Charset::UTF_8).unwrap();
+        assert!(place.reserve > 0);
+        assert!(place.make_sure_of(1).is_ok());
+        assert!(matches!(place.make_sure_of(u64::MAX), Err(Trouble::Full)));
+        let item = Item::new(0, RawName::unicode("a"), Kind::File);
+        let mut open = place.take(&item).unwrap().unwrap();
+        place.reserve = u64::MAX;
+        place.write(&mut open, b"not worth a look").unwrap();
+        place.written = LOOK_AGAIN;
+        let result = place.write(&mut open, b"the disk is full now");
+        assert!(matches!(result, Err(Trouble::Full)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn nobody_else_gets_more_than_the_user_gives() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let mut place = Place::new(folder.path(), None, Charset::UTF_8).unwrap();
+        let mode = |path: &Path| path.metadata().unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&place.hidden), 0o700);
+        place.mask = 0o027;
+        for (told, expected) in [(Some(0o777), 0o750), (Some(0), 0o400), (None, 0o640)] {
+            let mut item = Item::new(0, RawName::unicode("a"), Kind::File);
+            item.mode = told;
+            let open = place.take(&item).unwrap().unwrap();
+            let path = open.path.clone();
+            assert_eq!(mode(&path), 0o600);
+            place.close(open, true).unwrap();
+            assert_eq!(mode(&path), expected);
+        }
     }
 }

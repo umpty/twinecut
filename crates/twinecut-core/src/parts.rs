@@ -23,6 +23,23 @@ const ENDINGS: [&str; 34] = [
     "war", "apk", "epub", "whl", "sfx", "run", "udf",
 ];
 
+/// Endings of what many people do not know to be an archive, and would rather pack.
+const OF_PROGRAMS: [&str; 9] = [
+    "exe", "jar", "war", "apk", "epub", "whl", "sfx", "run", "udf",
+];
+
+/// Whether the name says that a file is an archive or a part of one.
+pub fn looks_like_archive(name: &str) -> bool {
+    let ending = name
+        .rsplit_once('.')
+        .map(|(_, ending)| ending.to_ascii_lowercase());
+    let Some(ending) = ending else { return false };
+    if OF_PROGRAMS.contains(&ending.as_str()) {
+        return false;
+    }
+    ENDINGS.contains(&ending.as_str()) || Numbers::of(name, &|_| true).is_some()
+}
+
 /// How the parts of an archive are numbered.
 enum Numbers {
     /// `a.zip.001`, `a.7z.002`
@@ -265,6 +282,32 @@ mod tests {
     fn all(present: &[&str], file: &str) -> Option<Vec<String>> {
         let exists = |name: &str| present.contains(&name);
         Numbers::of(file, &exists).map(|numbers| numbers.names(&exists))
+    }
+
+    #[test]
+    fn a_name_tells_what_is_an_archive() {
+        for name in [
+            "a.zip",
+            "A.RAR",
+            "a.tar.gz",
+            "a.7z.001",
+            "a.z01",
+            "a.r00",
+            "a.part2.rar",
+        ] {
+            assert!(looks_like_archive(name), "{name}");
+        }
+        for name in [
+            "a",
+            "zip",
+            "a.txt",
+            "a.exe",
+            "book.epub",
+            ".hidden",
+            "a.pdf",
+        ] {
+            assert!(!looks_like_archive(name), "{name}");
+        }
     }
 
     #[test]

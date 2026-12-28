@@ -3080,9 +3080,9 @@ dependencies = [
 
 [[package]]
 name = "sevenz-rust2"
-version = "0.28.0"
+version = "0.29.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2ab5b2612d7dfdab380507d98c3264f332cd4a4a125de4d853f258c455acdbd0"
+checksum = "18e57bd0f008a91a24392b2203960371e8b505bf226a4745bab1b10c0dad2781"
 dependencies = [
  "aes",
  "cbc",
@@ -4043,6 +4043,9 @@ version = "0.1.0"
 dependencies = [
  "landlock",
  "libc",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
  "rustix",
  "seccompiler",
  "windows-sys 0.101.0",
@@ -4064,6 +4067,7 @@ dependencies = [
  "tempfile",
  "trash",
  "twinecut-core",
+ "twinecut-system",
 ]
 
 [[package]]

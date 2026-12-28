@@ -1,4 +1,4 @@
-UNCOVERED := src.(main|reveal|shell)\.rs
+UNCOVERED := src.(main|menu|reveal|shell)\.rs
 
 .PHONY: ready
 

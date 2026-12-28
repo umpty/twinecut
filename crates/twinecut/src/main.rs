@@ -5,6 +5,7 @@ mod ask;
 mod cli;
 mod list;
 mod output;
+mod pack;
 mod size;
 mod unpack;
 

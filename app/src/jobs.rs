@@ -11,6 +11,7 @@ use twinecut_core::archive::{Archive, Error, Progress, Settings, Stopper, Watch}
 use twinecut_core::charset::{Charset, Guess};
 use twinecut_core::model::{Fault, RawName};
 use twinecut_core::names;
+use twinecut_core::pack::{self, Format, Order, Target};
 use twinecut_core::place::Folder;
 use twinecut_core::report::Outcome;
 
@@ -19,6 +20,8 @@ const AT_ONCE: usize = 3;
 const TELL_EVERY: Duration = Duration::from_millis(80);
 const MOST_LINES: usize = 200;
 const MOST_CHOICES: usize = 9;
+/// So many archives that came out well stay on the list. Older ones make room.
+const MOST_DONE: usize = 20;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase", tag = "kind")]
@@ -138,9 +141,40 @@ impl Wish {
     }
 }
 
+/// What to pack, and where to.
+#[derive(Debug, Clone)]
+pub(crate) struct Bundle {
+    pub(crate) paths: Vec<PathBuf>,
+    pub(crate) folder: PathBuf,
+    /// Without the ending.
+    pub(crate) name: String,
+    pub(crate) format: Format,
+    pub(crate) password: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+enum Work {
+    Unpack(Wish),
+    Pack(Bundle),
+}
+
+impl Work {
+    fn name(&self) -> String {
+        match self {
+            Self::Unpack(wish) => {
+                let name = wish.file.file_name().unwrap_or_default();
+                names::shown(&name.to_string_lossy())
+            }
+            Self::Pack(bundle) => {
+                names::shown(&format!("{}.{}", bundle.name, bundle.format.ending()))
+            }
+        }
+    }
+}
+
 struct Entry {
     job: Job,
-    wish: Wish,
+    work: Work,
     stopper: Stopper,
     answers: Sender<Answer>,
 }
@@ -203,14 +237,17 @@ impl Jobs {
     }
 
     pub(crate) fn start(&self, wish: Wish, choices: &Choices) -> u32 {
-        self.begin(wish, choices.clone(), false)
+        self.begin(Work::Unpack(wish), choices.clone(), false)
     }
 
-    fn begin(&self, wish: Wish, choices: Choices, keep: bool) -> u32 {
+    pub(crate) fn pack(&self, bundle: Bundle, choices: &Choices) -> u32 {
+        self.begin(Work::Pack(bundle), choices.clone(), false)
+    }
+
+    fn begin(&self, work: Work, choices: Choices, keep: bool) -> u32 {
         let (answers, receiver) = mpsc::channel();
         let stopper = Stopper::default();
-        let name = wish.file.file_name().unwrap_or_default();
-        let name = names::shown(&name.to_string_lossy());
+        let name = work.name();
         let id = {
             let mut entries = self.entries();
             entries.0 += 1;
@@ -222,7 +259,7 @@ impl Jobs {
             };
             let entry = Entry {
                 job: job.clone(),
-                wish: wish.clone(),
+                work: work.clone(),
                 stopper: stopper.clone(),
                 answers,
             };
@@ -234,7 +271,10 @@ impl Jobs {
         let jobs = self.clone();
         std::thread::spawn(move || {
             let place = Place::take(&jobs.0);
-            let state = jobs.work(id, &wish, &choices, keep, stopper, receiver);
+            let state = match &work {
+                Work::Unpack(wish) => jobs.unpack(id, wish, &choices, keep, stopper, receiver),
+                Work::Pack(bundle) => jobs.make(id, bundle, &stopper, receiver),
+            };
             drop(place);
             if let Some(state) = state {
                 jobs.set(id, state);
@@ -246,15 +286,26 @@ impl Jobs {
     }
 
     fn set(&self, id: u32, state: State) {
+        let mut old = Vec::new();
         let job = {
             let mut entries = self.entries();
             let Some(entry) = entries.1.get_mut(&id) else {
                 return;
             };
             entry.job.state = state;
-            entry.job.clone()
+            let job = entry.job.clone();
+            if job.state.is_over() {
+                let fine = |job: &Job| job.state.is_over() && !job.state.needs_attention();
+                let done = entries.1.values().filter(|entry| fine(&entry.job));
+                old.extend(done.map(|entry| entry.job.id));
+                old.truncate(old.len().saturating_sub(MOST_DONE));
+            }
+            job
         };
         (self.0.listener)(Change::Now(&job));
+        for id in old {
+            self.forget(id);
+        }
     }
 
     /// Takes a job off the list.
@@ -271,10 +322,10 @@ impl Jobs {
         let over = entry.job.state.is_over();
         match answer {
             Answer::Keep if over => {
-                let wish = entry.wish.clone();
+                let work = entry.work.clone();
                 entries.1.remove(&id);
                 drop(entries);
-                self.begin(wish, choices.clone(), true);
+                self.begin(work, choices.clone(), true);
             }
             Answer::Stop => {
                 entry.stopper.stop();
@@ -295,8 +346,54 @@ impl Jobs {
         }
     }
 
-    /// Does the work and returns how it ended. `None` when it was stopped.
-    fn work(
+    /// Makes an archive and returns how it ended. `None` when it was stopped.
+    fn make(
+        &self,
+        id: u32,
+        bundle: &Bundle,
+        stopper: &Stopper,
+        answers: Receiver<Answer>,
+    ) -> Option<State> {
+        let mut asker = Asker {
+            jobs: self,
+            id,
+            answers,
+            told: Instant::now(),
+            stopped: false,
+        };
+        let order = Order {
+            paths: &bundle.paths,
+            target: Target::Named(bundle.folder.clone(), bundle.name.clone()),
+            format: bundle.format,
+            password: bundle.password.clone(),
+            reader: &self.0.reader,
+        };
+        match pack::pack(&order, &mut asker, stopper) {
+            Ok(packed) => {
+                let name = packed.path.file_name().unwrap_or_default();
+                let left = packed.left_out.iter().take(MOST_LINES);
+                Some(State::Done {
+                    name: names::shown(&name.to_string_lossy()),
+                    files: packed.files,
+                    problems: left
+                        .map(|left| Line {
+                            name: names::shown(left),
+                            why: "an archive cannot hold it".to_owned(),
+                        })
+                        .collect(),
+                    trashed: false,
+                    path: Some(packed.path),
+                })
+            }
+            Err(pack::Error::Stopped) => None,
+            Err(error) => Some(State::Failed {
+                why: names::shown(&error.to_string()),
+            }),
+        }
+    }
+
+    /// Unpacks and returns how it ended. `None` when it was stopped.
+    fn unpack(
         &self,
         id: u32,
         wish: &Wish,
@@ -713,6 +810,80 @@ mod tests {
             ) {}
         }
         assert_eq!(desk.names(), ["aes256.zip"]);
+    }
+
+    #[test]
+    fn packs_and_unpacks_again() {
+        let desk = Desk::new();
+        let folder = desk.folder.path().join("letters");
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("a.txt"), "hello").unwrap();
+        let bundle = |name: &str, format, password: Option<&str>| Bundle {
+            paths: vec![folder.clone()],
+            folder: desk.folder.path().to_owned(),
+            name: name.to_owned(),
+            format,
+            password: password.map(str::to_owned),
+        };
+        let choices = Choices::default();
+        desk.jobs.pack(bundle("mine", Format::Zip, None), &choices);
+        let State::Done { name, files, .. } = desk.next() else {
+            panic!("it can be packed");
+        };
+        assert_eq!((name.as_str(), files), ("mine.zip", 1));
+        desk.jobs.pack(bundle("mine", Format::Zip, None), &choices);
+        assert!(matches!(desk.next(), State::Done { name, .. } if name == "mine 2.zip"));
+        let id = desk
+            .jobs
+            .pack(bundle("locked", Format::SevenZip, Some("x")), &choices);
+        assert!(matches!(desk.next(), State::Done { .. }));
+        desk.start(desk.jobs.result(id).unwrap());
+        assert_eq!(desk.next(), State::Password { wrong: false });
+        desk.jobs.stop_all();
+        for name in ["a/b", "", "..", ".hidden"] {
+            let id = desk.jobs.pack(bundle(name, Format::Zip, None), &choices);
+            loop {
+                match desk.heard.recv_timeout(Duration::from_secs(300)) {
+                    Ok(Heard::Now(job)) if job.id == id && job.state.is_over() => {
+                        assert!(matches!(job.state, State::Failed { .. }), "{name}");
+                        break;
+                    }
+                    Ok(_) => {}
+                    Err(error) => panic!("{error}"),
+                }
+            }
+        }
+        let names = ["letters", "locked.7z", "mine 2.zip", "mine.zip"];
+        assert_eq!(desk.names(), names);
+    }
+
+    #[test]
+    fn only_the_last_of_what_went_well_stays_on_the_list() {
+        let desk = Desk::new();
+        let broken = desk.folder.path().join("a.zip");
+        fs::write(&broken, "only text").unwrap();
+        let failed = desk.start(broken);
+        assert!(matches!(desk.next(), State::Failed { .. }));
+        let file = desk.real("deflate.zip");
+        for _ in 0..MOST_DONE + 3 {
+            desk.start(file.clone());
+            while !matches!(
+                desk.heard.recv_timeout(Duration::from_secs(300)),
+                Ok(Heard::Now(Job {
+                    state: State::Done { .. },
+                    ..
+                }))
+            ) {}
+        }
+        // The listener hears of the last ones a moment later.
+        let mut patience = 100;
+        while desk.jobs.all().len() > MOST_DONE + 1 && patience > 0 {
+            std::thread::sleep(Duration::from_millis(20));
+            patience -= 1;
+        }
+        let jobs = desk.jobs.all();
+        assert_eq!(jobs.len(), MOST_DONE + 1);
+        assert_eq!(jobs[0].id, failed);
     }
 
     #[test]
