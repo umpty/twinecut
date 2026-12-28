@@ -103,6 +103,61 @@ fn a_name_that_is_too_long_is_cut_and_said() {
     assert_eq!(content, "content");
 }
 
+/// 54 Korean letters as the Mac stores them, taken apart into their parts, with another one at the end.
+fn korean(last: u32) -> String {
+    let mut name = String::new();
+    for index in 0..53 {
+        name.extend(char::from_u32(0x1100 + index % 19));
+        name.extend(char::from_u32(0x1161 + index % 21));
+    }
+    name.extend(char::from_u32(0x1100 + last));
+    name.push('\u{1161}');
+    name.push_str(".docx");
+    name
+}
+
+#[test]
+fn names_that_differ_at_the_end_are_not_cut_where_the_disk_takes_them() {
+    let desk = Desk::new();
+    let (one, two) = (korean(1), korean(2));
+    assert!(one.len() > 255 && one.encode_utf16().count() < 255);
+    let zip = Zip::new().file(&one, b"one").file(&two, b"two").done();
+    desk.put("a.zip", &zip);
+    let answer = desk.unpack("a.zip");
+    assert_eq!(answer.code, 0, "{}", answer.err);
+    let state = desk.state();
+    if cfg!(any(windows, target_os = "macos")) {
+        assert!(answer.err.is_empty(), "{}", answer.err);
+        assert_eq!(
+            state.get(&format!("a/{one}")).map(String::as_str),
+            Some("one")
+        );
+        assert_eq!(
+            state.get(&format!("a/{two}")).map(String::as_str),
+            Some("two")
+        );
+    } else {
+        assert!(answer.err.contains("is now"), "{}", answer.err);
+        let kept: Vec<_> = state
+            .iter()
+            .filter(|(name, _)| name.ends_with(".docx"))
+            .collect();
+        assert_eq!(kept.len(), 2, "{kept:?}");
+        assert!(kept.iter().all(|(name, _)| name.len() <= 255));
+    }
+}
+
+#[test]
+fn an_archive_with_a_changed_name_does_not_go_to_the_trash() {
+    let desk = Desk::new();
+    let long = format!("{}.txt", "x".repeat(300));
+    desk.put("a.zip", &Zip::new().file(&long, b"content").done());
+    let answer = desk.run(&["unpack", "--trash", "a.zip"]);
+    assert_eq!(answer.code, 0, "{}", answer.err);
+    assert!(answer.err.contains("is now"), "{}", answer.err);
+    assert!(desk.path("a.zip").exists());
+}
+
 #[test]
 fn paths_may_be_longer_than_windows_once_allowed() {
     let desk = Desk::new();

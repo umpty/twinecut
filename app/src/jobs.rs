@@ -476,6 +476,12 @@ fn done(outcome: &Outcome, trash: Option<&[PathBuf]>) -> State {
             why: left.why.to_string(),
         });
     }
+    for renamed in &outcome.renamed {
+        problems.push(Line {
+            name: names::shown(&renamed.name),
+            why: format!("is now {}", names::shown(&renamed.now)),
+        });
+    }
     for damaged in &outcome.damaged {
         problems.push(Line {
             name: names::shown(damaged.name.as_deref().unwrap_or_default()),
@@ -484,7 +490,7 @@ fn done(outcome: &Outcome, trash: Option<&[PathBuf]>) -> State {
     }
     problems.truncate(MOST_LINES);
     let mut trashed = false;
-    if let Some(parts) = trash.filter(|_| outcome.is_complete()) {
+    if let Some(parts) = trash.filter(|_| outcome.is_exact()) {
         match trash::delete_all(parts) {
             Ok(()) => trashed = true,
             Err(error) => problems.push(Line {
@@ -806,6 +812,36 @@ mod tests {
         };
         assert_eq!(name, "rar4 (damaged)");
         assert_ne!(files, 0);
+    }
+
+    fn changed_name(trash: bool) -> (bool, Vec<Line>, bool) {
+        let desk = Desk::new();
+        let file = desk.real("long-name.zip");
+        let choices = Choices {
+            trash,
+            ..Choices::default()
+        };
+        desk.jobs.start(Wish::all_of(file.clone()), &choices);
+        let State::Done {
+            problems, trashed, ..
+        } = desk.next()
+        else {
+            panic!("it can be unpacked");
+        };
+        (trashed, problems, file.exists())
+    }
+
+    #[test]
+    fn a_changed_name_is_shown() {
+        let (_, problems, _) = changed_name(false);
+        assert_eq!(problems.len(), 1);
+        assert!(problems[0].why.starts_with("is now "), "{problems:?}");
+    }
+
+    #[test]
+    fn an_archive_with_a_changed_name_is_not_trashed() {
+        let (trashed, _, stays) = changed_name(true);
+        assert!(!trashed && stays);
     }
 
     #[test]
